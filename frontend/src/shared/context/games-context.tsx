@@ -1,7 +1,7 @@
 import type { FC, ReactNode } from 'react';
 import { showToast } from '@/shared/components/toast';
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { LibrarySyncStatus, type GameBasics } from '@wa/sentinel/backend/steam';
+import { LibrarySort, LibrarySyncStatus, type GameBasics } from '@wa/sentinel/backend/steam';
 import { Events } from '@wailsio/runtime';
 import { GetLibrarySyncStatus, LoadAllCachedGameData, RefetchGameData } from '@wa/sentinel/backend/steam/service';
 import LibrarySyncAlert from '@/shared/components/library-sync-alert';
@@ -66,7 +66,7 @@ export const GamesProvider: FC<GamesProviderProps> = ({ children }) => {
     }
 
     try {
-      const data = await LoadAllCachedGameData();
+      const data = await LoadAllCachedGameData(LibrarySort.LibrarySortNone);
       setGames(data);
       return data;
     } catch (error) {
@@ -142,7 +142,7 @@ export const GamesProvider: FC<GamesProviderProps> = ({ children }) => {
     const handleInitialLoad = async () => {
       try {
         const [data, currentSyncStatus] = await Promise.all([
-          LoadAllCachedGameData().catch((error) => {
+          LoadAllCachedGameData(LibrarySort.LibrarySortNone).catch((error) => {
             console.error(error);
             return [];
           }),

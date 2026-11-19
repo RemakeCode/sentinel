@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"sentinel/backend"
+	"sentinel/backend/ach"
 	"sentinel/backend/config"
 	"sentinel/backend/steam/types"
 	"testing"
@@ -12,6 +13,59 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestLoadAllCachedGameData_SortPreservesAchievementProgress(t *testing.T) {
+	oldGames, oldAchievements := backend.GameCacheDir, backend.ACHCacheDataDir
+	tmpDir := t.TempDir()
+	backend.GameCacheDir = filepath.Join(tmpDir, "games")
+	backend.ACHCacheDataDir = filepath.Join(tmpDir, "progress")
+	t.Cleanup(func() {
+		backend.GameCacheDir, backend.ACHCacheDataDir = oldGames, oldAchievements
+	})
+
+	service := &Service{
+		Config: &config.File{Language: types.Language{API: "english"}},
+		Ach:    &ach.Service{},
+	}
+	require.NoError(t, os.MkdirAll(backend.ACHCacheDataDir, 0755))
+	for _, fixture := range []struct {
+		id, name, progress string
+		definitions        []achievement
+	}{
+		{"1", "Zebra", `{"A":{"earned":true,"earned_time":100}}`, []achievement{{Name: "A"}}},
+		{"2", "Alpaca", `{"A":{"earned":true,"earned_time":200}}`, []achievement{{Name: "A"}, {Name: "B"}}},
+		{"3", "Aardvark", `{}`, nil},
+	} {
+		game := &GameBasics{AppID: fixture.id, Name: fixture.name}
+		game.Achievement.List = fixture.definitions
+		require.NoError(t, service.cacheGameData(fixture.id, "english", game))
+		require.NoError(t, os.WriteFile(filepath.Join(backend.ACHCacheDataDir, fixture.id+".json"), []byte(fixture.progress), 0600))
+	}
+
+	for _, tc := range []struct {
+		order LibrarySort
+		ids   []string
+	}{
+		{LibrarySortNameAsc, []string{"3", "2", "1"}},
+		{LibrarySortNameDesc, []string{"1", "2", "3"}},
+		{LibrarySortLatestUnlock, []string{"2", "1", "3"}},
+		{LibrarySortCompletionDesc, []string{"1", "2", "3"}},
+	} {
+		t.Run(string(tc.order), func(t *testing.T) {
+			games, err := service.LoadAllCachedGameData(tc.order)
+			require.NoError(t, err)
+			require.Len(t, games, len(tc.ids))
+			for i, game := range games {
+				assert.Equal(t, tc.ids[i], game.AppID)
+				if game.AppID == "2" {
+					require.Len(t, game.Achievement.List, 2)
+					assert.True(t, bool(game.Achievement.List[0].CurrentAch.Earned))
+					assert.EqualValues(t, 200, game.Achievement.List[0].CurrentAch.EarnedTime)
+				}
+			}
+		})
+	}
+}
 
 func TestMergeAchievements(t *testing.T) {
 	svc := &Service{}
@@ -85,7 +139,7 @@ func TestLoadAllCachedGameData_MissingCacheDirectoryReturnsEmptySlice(t *testing
 
 	svc := &Service{Config: &config.File{Language: types.Language{API: "english"}}}
 
-	games, err := svc.LoadAllCachedGameData()
+	games, err := svc.LoadAllCachedGameData(LibrarySortNone)
 
 	assert.NoError(t, err)
 	assert.NotNil(t, games)
@@ -105,7 +159,7 @@ func TestLoadAllCachedGameData_EmptyCacheDirectoryReturnsEmptySlice(t *testing.T
 
 	svc := &Service{Config: &config.File{Language: lang}}
 
-	games, err := svc.LoadAllCachedGameData()
+	games, err := svc.LoadAllCachedGameData(LibrarySortNone)
 
 	assert.NoError(t, err)
 	assert.NotNil(t, games)
