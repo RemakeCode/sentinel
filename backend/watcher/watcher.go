@@ -2,6 +2,7 @@ package watcher
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"os"
@@ -56,6 +57,13 @@ type Service struct {
 
 var numericRegex = regexp.MustCompile(`^\d+$`)
 
+const latestUnlockFilename = "latest-unlock.json"
+
+type latestUnlockRecord struct {
+	AppID        string `json:"appId"`
+	LatestUnlock int64  `json:"latestUnlock"`
+}
+
 // scanResult contains the results of scanning for steam emulator appid folders
 type scanResult struct {
 	AppIDs     []string // Array of app IDs (numeric strings)
@@ -76,6 +84,8 @@ func (s *Service) Startup(ctx context.Context) error {
 		}
 		s.Config = c
 	}
+
+	s.initializeLatestUnlockFile()
 
 	prefixPaths, err := s.Config.GetPrefixPaths()
 
@@ -459,10 +469,58 @@ func (s *Service) handleAchievementsWriteEvent(path, appId string) {
 	if oldAch == nil || len(diff.NewlyEarned) > 0 || len(diff.ProgressUpdated) > 0 {
 		if err := s.Ach.SaveAch(filepath.Dir(path), appId); err != nil {
 			slog.Error("Failed to save achievements", "error", err)
+
+			// write latest unlock only on newlyEarned.
+		} else if len(diff.NewlyEarned) > 0 {
+			if err := s.writeLatestUnlockToFile(appId, diff.NewlyEarned); err != nil {
+				slog.Warn("Failed to write latest unlock", "appID", appId, "error", err)
+			}
 		}
 	}
 
 	s.emitDataUpdated()
+}
+
+func (s *Service) initializeLatestUnlockFile() {
+	path := filepath.Join(backend.DataDir, latestUnlockFilename)
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY, 0600)
+	if err == nil {
+		err = file.Close()
+	}
+	if err != nil {
+		slog.Warn("Failed to initialize latest unlock file", "error", err)
+	}
+}
+
+func (s *Service) writeLatestUnlockToFile(appID string, unlocked map[string]ach.Achievement) error {
+	path := filepath.Join(backend.DataDir, latestUnlockFilename)
+	data, err := os.ReadFile(path)
+
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+
+	record := latestUnlockRecord{AppID: appID}
+	for _, achievement := range unlocked {
+		record.LatestUnlock = max(record.LatestUnlock, achievement.EarnedTime)
+	}
+
+	if len(data) > 0 {
+		var current latestUnlockRecord
+		if err := json.Unmarshal(data, &current); err != nil {
+			return err
+		}
+		if current.AppID == appID && record.LatestUnlock <= current.LatestUnlock {
+			return nil
+		}
+	}
+
+	data, err = json.Marshal(record)
+	if err != nil {
+		return err
+	}
+
+	return os.WriteFile(path, data, 0600)
 }
 
 // triggerMetadataFetch fetches Steam metadata for the given appIds in a background goroutine

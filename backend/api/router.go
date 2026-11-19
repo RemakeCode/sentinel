@@ -500,7 +500,19 @@ func (r *Router) handleStopWatcher(w http.ResponseWriter, req *http.Request) err
 
 // handleGetAllGames returns all cached games
 func (r *Router) handleGetAllGames(w http.ResponseWriter, req *http.Request) error {
-	games, err := r.Steam.LoadAllCachedGameData()
+	query := req.URL.Query()
+	if len(query["sort"]) > 1 {
+		return AppError{Status: http.StatusBadRequest, Message: "only one library sort is supported"}
+	}
+
+	order := steam.LibrarySort(query.Get("sort"))
+	switch order {
+	case steam.LibrarySortNone, steam.LibrarySortNameAsc, steam.LibrarySortNameDesc, steam.LibrarySortLatestUnlock, steam.LibrarySortCompletionDesc:
+	default:
+		return AppError{Status: http.StatusBadRequest, Message: "unsupported library sort"}
+	}
+
+	games, err := r.Steam.LoadAllCachedGameData(order)
 	if err != nil {
 		return AppError{Status: http.StatusInternalServerError, Message: err.Error()}
 	}

@@ -801,9 +801,12 @@ func TestStart_UplayR2EndToEnd(t *testing.T) {
 		"ACH_1": {"earned": 0, "earned_time": 0}
 	}`), 0644))
 
-	oldCacheDir := backend.ACHCacheDataDir
+	oldCacheDir, oldDataDir := backend.ACHCacheDataDir, backend.DataDir
+	backend.DataDir = tempDir
 	backend.ACHCacheDataDir = filepath.Join(tempDir, "cache")
-	defer func() { backend.ACHCacheDataDir = oldCacheDir }()
+	t.Cleanup(func() {
+		backend.ACHCacheDataDir, backend.DataDir = oldCacheDir, oldDataDir
+	})
 
 	steamMock := &mockSteam{done: make(chan struct{})}
 	notifMock := &mockNotifier{notified: make(chan struct{}, 1)}
@@ -846,6 +849,45 @@ func TestStart_UplayR2EndToEnd(t *testing.T) {
 	assert.True(t, bool(cached.Achievements["ACH_1"].Earned))
 	_, err = os.Stat(filepath.Join(backend.ACHCacheDataDir, "273.json"))
 	assert.ErrorIs(t, err, os.ErrNotExist)
+
+	latestUnlockPath := filepath.Join(backend.DataDir, latestUnlockFilename)
+	require.Eventually(t, func() bool {
+		data, err := os.ReadFile(latestUnlockPath)
+		return err == nil && len(data) > 0
+	}, 2*time.Second, 10*time.Millisecond)
+	data, err := os.ReadFile(latestUnlockPath)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"appId":"242050","latestUnlock":123}`, string(data))
+}
+
+func TestWriteLatestUnlockToFile_UpdatesRecord(t *testing.T) {
+	oldDataDir := backend.DataDir
+	backend.DataDir = t.TempDir()
+	t.Cleanup(func() {
+		backend.DataDir = oldDataDir
+	})
+
+	path := filepath.Join(backend.DataDir, latestUnlockFilename)
+	require.NoError(t, os.WriteFile(path, nil, 0600))
+	service := &Service{}
+	require.NoError(t, service.writeLatestUnlockToFile("1", map[string]ach.Achievement{
+		"A": {EarnedTime: 10},
+		"B": {EarnedTime: 20},
+	}))
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"appId":"1","latestUnlock":20}`, string(data))
+
+	require.NoError(t, service.writeLatestUnlockToFile("1", map[string]ach.Achievement{"C": {EarnedTime: 30}}))
+	require.NoError(t, service.writeLatestUnlockToFile("1", map[string]ach.Achievement{"C": {EarnedTime: 10}}))
+	data, err = os.ReadFile(path)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"appId":"1","latestUnlock":30}`, string(data))
+
+	require.NoError(t, service.writeLatestUnlockToFile("2", map[string]ach.Achievement{"D": {EarnedTime: 40}}))
+	data, err = os.ReadFile(path)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"appId":"2","latestUnlock":40}`, string(data))
 }
 
 func TestScanAndWatchPrefix_WatchesNumericFolderBeforeAchievementFileExists(t *testing.T) {

@@ -209,7 +209,7 @@ func TestRestoreRelocatedGameCache(t *testing.T) {
 		_, err := os.Stat(filepath.Join(backend.GameCacheDir, language, "123.json"))
 		require.NoError(t, err)
 	}
-	games, err := (&steam.Service{Config: cfg, Ach: &ach.Service{}}).LoadAllCachedGameData()
+	games, err := (&steam.Service{Config: cfg, Ach: &ach.Service{}}).LoadAllCachedGameData(steam.LibrarySortNone)
 	require.NoError(t, err)
 	require.Len(t, games, 1)
 	require.Equal(t, "123", games[0].AppID)

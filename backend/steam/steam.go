@@ -1,6 +1,7 @@
 package steam
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,6 +17,7 @@ import (
 	"sentinel/backend/ach"
 	"sentinel/backend/config"
 	"sentinel/backend/steam/types"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -111,6 +113,16 @@ type Service struct {
 	assetLimiterOnce sync.Once
 	assetLimiter     chan struct{}
 }
+
+type LibrarySort string
+
+const (
+	LibrarySortNone           LibrarySort = ""
+	LibrarySortNameAsc        LibrarySort = "name-asc"
+	LibrarySortNameDesc       LibrarySort = "name-desc"
+	LibrarySortLatestUnlock   LibrarySort = "latest-unlock"
+	LibrarySortCompletionDesc LibrarySort = "completion-desc"
+)
 
 type assetCacheTask struct {
 	Kind    string
@@ -211,7 +223,6 @@ func (s *Service) RefetchGameData(appID string) (*GameBasics, error) {
 		return nil, err
 	}
 
-	s.applyCachedAchievementProgress(game)
 	return game, nil
 }
 
@@ -372,7 +383,7 @@ func (s *Service) FetchAppDetailsBulk(appIDs []string, language types.Language) 
 }
 
 // Used in FE
-func (s *Service) LoadAllCachedGameData() ([]*GameBasics, error) {
+func (s *Service) LoadAllCachedGameData(order LibrarySort) ([]*GameBasics, error) {
 	cached := make([]*GameBasics, 0)
 	language := s.Config.GetLanguage().API
 
@@ -395,9 +406,7 @@ func (s *Service) LoadAllCachedGameData() ([]*GameBasics, error) {
 		return cached, nil
 	}
 
-	// Load all cached current Achievements
 	allAch, err := s.Ach.LoadAllCachedAch()
-
 	if err != nil {
 		slog.Warn("Couldn't load all cached current ach")
 	}
@@ -412,11 +421,69 @@ func (s *Service) LoadAllCachedGameData() ([]*GameBasics, error) {
 		}
 
 		s.applyAchievementProgress(gb, allAch[gb.AppID])
-
 		cached = append(cached, gb)
 	}
 
+	if order != LibrarySortNone {
+		sortLibraryGames(cached, order)
+	}
 	return cached, nil
+}
+
+func sortLibraryGames(games []*GameBasics, order LibrarySort) {
+	compareByTitle := func(left, right *GameBasics) int {
+		if strings.EqualFold(left.Name, right.Name) {
+			return cmp.Compare(left.AppID, right.AppID)
+		}
+		comparison := strings.Compare(strings.ToLower(left.Name), strings.ToLower(right.Name))
+		if order == LibrarySortNameDesc {
+			return -comparison
+		}
+		return comparison
+	}
+
+	switch order {
+	case LibrarySortLatestUnlock:
+		latestUnlocksPerGame := make(map[*GameBasics]int64, len(games))
+		for _, game := range games {
+			var latestUnlock int64
+			for _, achievement := range game.Achievement.List {
+				if achievement.CurrentAch.Earned {
+					latestUnlock = max(latestUnlock, achievement.CurrentAch.EarnedTime)
+				}
+			}
+			latestUnlocksPerGame[game] = latestUnlock
+		}
+
+		slices.SortFunc(games, func(left, right *GameBasics) int {
+			if comparison := cmp.Compare(latestUnlocksPerGame[right], latestUnlocksPerGame[left]); comparison != 0 {
+				return comparison
+			}
+			return compareByTitle(left, right)
+		})
+	case LibrarySortCompletionDesc:
+		completionPercentages := make(map[*GameBasics]float64, len(games))
+		for _, game := range games {
+			earned := 0
+			for _, achievement := range game.Achievement.List {
+				if achievement.CurrentAch.Earned {
+					earned++
+				}
+			}
+			if total := len(game.Achievement.List); total > 0 {
+				completionPercentages[game] = float64(earned) * 100 / float64(total)
+			}
+		}
+
+		slices.SortFunc(games, func(left, right *GameBasics) int {
+			if comparison := cmp.Compare(completionPercentages[right], completionPercentages[left]); comparison != 0 {
+				return comparison
+			}
+			return compareByTitle(left, right)
+		})
+	default:
+		slices.SortFunc(games, compareByTitle)
+	}
 }
 
 func (s *Service) applyCachedAchievementProgress(game *GameBasics) {
@@ -800,6 +867,7 @@ func (s *Service) fetchGameDataFresh(appID string, language string) (*GameBasics
 		return nil, err
 	}
 
+	s.applyCachedAchievementProgress(details)
 	return details, nil
 }
 
