@@ -507,7 +507,11 @@ func (r *Router) handleGetAllGames(w http.ResponseWriter, req *http.Request) err
 
 	order := steam.LibrarySort(query.Get("sort"))
 	switch order {
-	case steam.LibrarySortNone, steam.LibrarySortNameAsc, steam.LibrarySortNameDesc, steam.LibrarySortLatestUnlock, steam.LibrarySortCompletionDesc:
+	case steam.LibrarySortNone:
+		if query.Has("sort") {
+			return AppError{Status: http.StatusBadRequest, Message: "unsupported library sort"}
+		}
+	case steam.LibrarySortNameAsc, steam.LibrarySortNameDesc, steam.LibrarySortLatestUnlock, steam.LibrarySortCompletionDesc:
 	default:
 		return AppError{Status: http.StatusBadRequest, Message: "unsupported library sort"}
 	}
@@ -517,7 +521,11 @@ func (r *Router) handleGetAllGames(w http.ResponseWriter, req *http.Request) err
 		return AppError{Status: http.StatusInternalServerError, Message: err.Error()}
 	}
 
-	return JSON(w, http.StatusOK, library.Games)
+	if order == steam.LibrarySortNone {
+		return JSON(w, http.StatusOK, library.Games)
+	}
+
+	return JSON(w, http.StatusOK, library)
 }
 
 // handleGetLibrarySyncStatus returns current library sync progress

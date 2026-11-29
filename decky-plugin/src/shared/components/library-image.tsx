@@ -1,4 +1,4 @@
-import { FC, useEffect, useRef, useState } from 'react';
+import { type FC, type ReactNode, useEffect, useRef, useState } from 'react';
 import { findClassModule, Focusable, joinClassNames, libraryAssetImageClasses, ProgressBar } from '@decky/ui';
 import { ASSET_URL } from '@/shared/utils/fetcher';
 
@@ -36,6 +36,12 @@ const steamLibraryCardClass = (
   findClassModule((classes) => classes.LibraryItemBox && classes.InCollection) || undefined
 )?.LibraryItemBox;
 
+const libraryImageClassName = joinClassNames(
+  libraryAssetImageClasses.Image,
+  libraryAssetImageClasses.Visibility,
+  libraryAssetImageClasses.Visible
+);
+
 export interface LibraryImageProps {
   src: string;
   fallbackSrc?: string;
@@ -49,6 +55,7 @@ export interface LibraryImageProps {
   autoFocus?: boolean;
   onGamepadFocus?: () => void;
   steamCard?: boolean;
+  featuredContent?: ReactNode;
 }
 
 const LibraryImage: FC<LibraryImageProps> = ({
@@ -62,7 +69,8 @@ const LibraryImage: FC<LibraryImageProps> = ({
   isRefreshing = false,
   autoFocus,
   onGamepadFocus,
-  steamCard = false
+  steamCard = false,
+  featuredContent
 }) => {
   const focusableRef = useRef<HTMLDivElement | null>(null);
   const [activeSrc, setActiveSrc] = useState(src);
@@ -93,27 +101,27 @@ const LibraryImage: FC<LibraryImageProps> = ({
           event.preventDefault();
           onOpenContextMenu?.(focusableRef.current ?? event.currentTarget);
         }}
-        noFocusRing
+        aria-label={alt}
+        noFocusRing={!featuredContent || useSteamCard}
         className={joinClassNames(
           libraryAssetImageClasses.Container,
           libraryAssetImageClasses.GreyBackground,
-          libraryAssetImageClasses.PortraitImage,
+          featuredContent ? '' : libraryAssetImageClasses.PortraitImage,
           'sentinel-library-image-wrapper',
-          useSteamCard ? 'sentinel-library-image-wrapper--steam-card' : '',
-          useSteamCard ? steamLibraryCardClass || '' : ''
+          useSteamCard ? steamLibraryCardClass || '' : '',
+          featuredContent ? 'sentinel-library-image-featured' : '',
+          useSteamCard && !featuredContent ? 'sentinel-library-image-wrapper--steam-card' : ''
         )}
       >
-        <img
-          src={`${ASSET_URL}${activeSrc}`}
-          alt={alt}
-          onError={handleImageError}
-          className={joinClassNames(
-            libraryAssetImageClasses.Image,
-            libraryAssetImageClasses.Visibility,
-            libraryAssetImageClasses.Visible
-          )}
-        />
-        {progress !== undefined && (
+        {featuredContent ?? (
+          <img
+            src={`${ASSET_URL}${activeSrc}`}
+            alt={alt}
+            onError={handleImageError}
+            className={libraryImageClassName}
+          />
+        )}
+        {!featuredContent && progress !== undefined && (
           <div className='sentinel-library-image-progress'>
             <ProgressBar nProgress={progress} focusable={false} />
           </div>
@@ -124,4 +132,4 @@ const LibraryImage: FC<LibraryImageProps> = ({
   );
 };
 
-export { LibraryImage };
+export { LibraryImage, libraryImageClassName };

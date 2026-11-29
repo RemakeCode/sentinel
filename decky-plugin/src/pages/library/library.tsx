@@ -1,21 +1,29 @@
-import { type Context, type FC, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { type Context, type FC, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   DialogHeader,
   Focusable,
   Menu,
   MenuItem,
   Navigation,
+  ProgressBar,
   ReactRouter,
   ScrollPanel,
   Spinner,
   showContextMenu
 } from '@decky/ui';
 import { toaster } from '@decky/api';
-import { LibraryImage } from '@/shared/components/library-image';
+import { FaArrowDown, FaArrowUp, FaClock, FaPercent } from 'react-icons/fa6';
+import missingCover from '../../../../frontend/src/assets/images/missing-cover.png';
+import { LibraryImage, libraryImageClassName } from '@/shared/components/library-image';
 import { EmptyState } from '@/shared/components/empty-state';
-import { BASE_URL, Fetcher } from '@/shared/utils/fetcher';
-import { computeProgress } from '@/shared/utils/utils';
-import type { GameBasics } from '@/shared/types/_generated/sentinel/backend/steam/models';
+import { ASSET_URL, BASE_URL, Fetcher } from '@/shared/utils/fetcher';
+import { computeProgress, unlockDate } from '@/shared/utils/utils';
+import {
+  LibrarySort,
+  type achievement,
+  type GameBasics,
+  type LibraryData
+} from '@/shared/types/_generated/sentinel/backend/steam/models';
 import { decorateGames, type AppConfig, type DeckyGameBasics } from '@/shared/utils/steamgrid';
 import { styles } from '@/shared/styles';
 import { subscribeLibraryUpdates } from '@/shared/utils/library-update-events';
@@ -23,33 +31,69 @@ import { subscribeLibraryUpdates } from '@/shared/utils/library-update-events';
 //language=css
 const libraryStyles = `
   .sentinel-library-scroll {
+    --sentinel-library-scroll-inset: 2.8vw;
+    --sentinel-library-grid-inset: 8px;
     display: flex;
     flex-direction: column;
     height: calc(100vh - var(--basicui-header-height) - var(--gamepadui-current-footer-height) - 24px);
     min-height: 0;
-    margin-inline: -12px;
   }
 
-  .sentinel-library-scroll > div:not(.sentinel-library-header) {
+  .sentinel-library-scroll > div:not(.sentinel-library-toolbar) {
     flex: 1;
     min-height: 0;
     box-sizing: border-box;
-    padding: 12px 12px 44px;
+    padding: 12px var(--sentinel-library-scroll-inset) 44px;
     scroll-padding-bottom: 44px;
   }
 
   .sentinel-library-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, 172px);
+    grid-auto-rows: 258px;
     column-gap: 16px;
     row-gap: 42px;
     justify-content: space-between;
+    padding-inline: var(--sentinel-library-grid-inset);
+  }
+
+  .sentinel-library-toolbar {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-block-end: 8px;
+    margin-inline: calc(var(--sentinel-library-scroll-inset) + var(--sentinel-library-grid-inset));
   }
 
   .sentinel-library-header {
-    flex-shrink: 0;
     font-size: 24px;
-    margin-inline: 12px;
+    margin: 0;
+  }
+
+  .sentinel-library-sort {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .sentinel-library-sort-button {
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 4px;
+    background: #272d38;
+    color: #dcdedf;
+    cursor: pointer;
+  }
+
+  .sentinel-library-sort-button[aria-pressed='true'],
+  .sentinel-library-sort-button:hover,
+  .sentinel-library-sort-button-focus {
+    background: var(--virtualmenu-accent, var(--gpColor-Blue, #1a9fff));
+    color: #1b1b1b;
   }
 
   .sentinel-library-loader {
@@ -93,10 +137,117 @@ const libraryStyles = `
   .sentinel-library-sync--error .sentinel-library-sync-meta {
     color: var(--gpColor-Red, #f04747);
   }
+
+  .sentinel-library-image-featured {
+    grid-column: span 2;
+    position: relative;
+    display: flex;
+    min-width: 0;
+    background: #1c1f24;
+  }
+  .sentinel-latest-unlock-content {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    overflow: hidden;
+    border-radius: inherit;
+  }
+
+  .sentinel-latest-unlock-art {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    place-items: center;
+    background: #14171c;
+  }
+  .sentinel-latest-unlock-art img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    position: absolute;
+    inset: 0;
+  }
+  .sentinel-latest-unlock-pill {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    padding: 4px 9px;
+    border-radius: 999px;
+    background: #17191e;
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .sentinel-latest-unlock-footer {
+    padding: 10px 12px 12px;
+  }
+  .sentinel-latest-unlock-info {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 8px;
+  }
+  .sentinel-latest-unlock-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--gpColor-Blue, #1a9fff);
+    font-weight: 700;
+  }
+  .sentinel-latest-unlock-info time {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: #b8bcbf;
+    font-size: 12px;
+  }
+  .sentinel-latest-unlock-info strong {
+    font-size: 26px;
+  }
 `;
 
 const fetcher = new Fetcher();
 const SYNC_POLL_INTERVAL_MS = 1000;
+const SORT_STORAGE_KEY = 'sentinel-decky-library-sort';
+const SORT_OPTIONS = [
+  { value: LibrarySort.LibrarySortLatestUnlock, label: 'Latest unlock', icon: FaClock },
+  { value: LibrarySort.LibrarySortNameAsc, label: 'A–Z', icon: FaArrowUp },
+  { value: LibrarySort.LibrarySortNameDesc, label: 'Z–A', icon: FaArrowDown },
+  { value: LibrarySort.LibrarySortCompletionDesc, label: 'Completion %', icon: FaPercent }
+];
+
+interface LibrarySnapshot {
+  games: DeckyGameBasics[];
+  featured: { game: DeckyGameBasics; achievement: achievement } | null;
+}
+
+function loadSavedSort() {
+  try {
+    const saved = globalThis.localStorage?.getItem(SORT_STORAGE_KEY);
+    return SORT_OPTIONS.find(({ value }) => value === saved)?.value ?? LibrarySort.LibrarySortLatestUnlock;
+  } catch {
+    return LibrarySort.LibrarySortLatestUnlock;
+  }
+}
+
+function resolveLibrary(config: AppConfig, { games, latestUnlock }: LibraryData): LibrarySnapshot {
+  const decoratedGames = decorateGames(
+    config,
+    (games ?? []).filter((game) => game !== null)
+  );
+  if (!latestUnlock || latestUnlock.latestUnlock <= 0) {
+    return { games: decoratedGames, featured: null };
+  }
+
+  const game = decoratedGames.find((game) => game.AppID === latestUnlock.appId);
+  const achievement = game?.Achievement.List?.find(
+    (item) => item?.CurrentAch?.earned && item.CurrentAch.earned_time === latestUnlock.latestUnlock
+  );
+  return { games: decoratedGames, featured: game && achievement ? { game, achievement } : null };
+}
 
 interface LibrarySyncStatus {
   State: string;
@@ -124,6 +275,50 @@ const SteamRouterContext = Object.values(ReactRouter).find(
   (value) => value !== null && typeof value === 'object' && 'displayName' in value && value.displayName === 'Router'
 ) as Context<SteamRoute>;
 
+const unlockMonth = new Intl.DateTimeFormat('en-US', { month: 'short' });
+const unlockTime = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
+
+const LatestUnlockCard = ({
+  game,
+  achievement,
+  progress
+}: NonNullable<LibrarySnapshot['featured']> & { progress: number }) => {
+  const timestamp = unlockDate(achievement.CurrentAch.earned_time);
+  const day = String(timestamp.getDate()).padStart(2, '0');
+  const artwork = game.HeaderImage ? `${ASSET_URL}${game.HeaderImage}` : missingCover;
+
+  return (
+    <div className='sentinel-latest-unlock-content'>
+      <div className='sentinel-latest-unlock-art'>
+        <img
+          src={artwork}
+          alt=''
+          className={libraryImageClassName}
+          onError={(event) => {
+            if (event.currentTarget.getAttribute('src') !== missingCover) {
+              event.currentTarget.src = missingCover;
+            }
+          }}
+          key={artwork}
+        />
+        <span className='sentinel-latest-unlock-pill'>Latest unlock</span>
+      </div>
+      <div className='sentinel-latest-unlock-footer'>
+        <div className='sentinel-latest-unlock-info'>
+          <div style={{ minWidth: 0 }}>
+            <div className='sentinel-latest-unlock-name'>{achievement.DisplayName || achievement.Name}</div>
+            <time dateTime={timestamp.toISOString()}>
+              {`${day} ${unlockMonth.format(timestamp)}, ${timestamp.getFullYear()} · ${unlockTime.format(timestamp)}`}
+            </time>
+          </div>
+          <strong>{progress}%</strong>
+        </div>
+        <ProgressBar nProgress={progress} focusable={false} />
+      </div>
+    </div>
+  );
+};
+
 const LibraryPage: FC = () => {
   const { history } = useContext(SteamRouterContext);
   const [returnView] = useState(() =>
@@ -131,11 +326,16 @@ const LibraryPage: FC = () => {
   );
   const [restorePending, setRestorePending] = useState(Boolean(returnView));
   const gridRef = useRef<HTMLDivElement>(null);
-  const [games, setGames] = useState<DeckyGameBasics[]>([]);
+  const [library, setLibrary] = useState<LibrarySnapshot>({ games: [], featured: null });
+  const [sort, setSort] = useState(loadSavedSort);
+  const sortRef = useRef(sort);
+  const requestIdRef = useRef(0);
+  const focusedElementRef = useRef<HTMLElement | null>(null);
   const [loading, setLoading] = useState(true);
   const [syncStatus, setSyncStatus] = useState<LibrarySyncStatus>(emptySyncStatus);
   const [isFailureDismissed, setIsFailureDismissed] = useState(false);
   const [refreshingGameIds, setRefreshingGameIds] = useState<string[]>([]);
+  const refreshingGamesRef = useRef(new Set<string>());
   const lastSyncStatusRef = useRef<LibrarySyncStatus>(emptySyncStatus);
 
   useEffect(() => {
@@ -148,30 +348,38 @@ const LibraryPage: FC = () => {
     return () => clearTimeout(timeoutId);
   }, [syncStatus.State]);
 
-  const loadGames = useCallback(async (showLoading = false, clearOnError = false) => {
-    if (showLoading) {
-      setLoading(true);
-    }
+  const loadGames = useCallback(async () => {
+    const requestId = ++requestIdRef.current;
 
     try {
       const [config, data] = await Promise.all([
         fetcher.get<AppConfig>(`${BASE_URL}/config`),
-        fetcher.get<GameBasics[]>(`${BASE_URL}/games`)
+        fetcher.get<LibraryData>(`${BASE_URL}/games?sort=${sortRef.current}`)
       ]);
-      const decoratedGames = decorateGames(config, data);
-      setGames(decoratedGames);
-      return decoratedGames;
+      if (requestId !== requestIdRef.current) return;
+
+      const grid = gridRef.current;
+      const active = grid?.ownerDocument.activeElement;
+      focusedElementRef.current = active instanceof HTMLElement && grid?.contains(active) ? active : null;
+      setLibrary(resolveLibrary(config, data));
     } catch {
-      if (clearOnError) {
-        setGames([]);
+      if (requestId === requestIdRef.current) {
+        toaster.toast({ title: 'Error', body: 'Failed to load the Library' });
       }
-      return [];
     } finally {
-      if (showLoading) {
+      if (requestId === requestIdRef.current) {
         setLoading(false);
       }
     }
   }, []);
+
+  useLayoutEffect(() => {
+    const focused = focusedElementRef.current;
+    focusedElementRef.current = null;
+    if (focused?.isConnected && focused.ownerDocument.activeElement === focused.ownerDocument.body) {
+      focused.focus();
+    }
+  }, [library]);
 
   useEffect(() => {
     let active = true;
@@ -207,16 +415,17 @@ const LibraryPage: FC = () => {
       setSyncStatus(syncStatus);
 
       if (progressed || reachedTerminalState) {
-        await loadGames(false);
+        await loadGames();
       }
     };
 
-    void loadGames(true, true);
+    void loadGames();
     void pollSyncStatus();
     intervalId = setInterval(pollSyncStatus, SYNC_POLL_INTERVAL_MS);
 
     return () => {
       active = false;
+      requestIdRef.current++;
       if (intervalId) {
         clearInterval(intervalId);
       }
@@ -225,38 +434,41 @@ const LibraryPage: FC = () => {
 
   useEffect(() => {
     return subscribeLibraryUpdates(() => {
-      void loadGames(false);
+      void loadGames();
     });
   }, [loadGames]);
 
   const handleRefreshGame = async (appId: string) => {
-    if (!appId || refreshingGameIds.includes(appId)) {
+    if (!appId || refreshingGamesRef.current.has(appId)) {
       return;
     }
 
+    refreshingGamesRef.current.add(appId);
     setRefreshingGameIds((current) => [...current, appId]);
 
     try {
-      const [config, refreshedGame] = await Promise.all([
-        fetcher.get<AppConfig>(`${BASE_URL}/config`),
-        fetcher.post<GameBasics>(`${BASE_URL}/games/${appId}/refresh`, {})
-      ]);
-      const decoratedGame = decorateGames(config, [refreshedGame])[0];
-      setGames((current) =>
-        current.map((game) => {
-          if (game.AppID !== decoratedGame.AppID) {
-            return game;
-          }
-
-          return decoratedGame;
-        })
-      );
+      const refreshedGame = await fetcher.post<GameBasics>(`${BASE_URL}/games/${appId}/refresh`, {});
+      await loadGames();
       toaster.toast({ title: 'Success', body: `${refreshedGame.Name || 'Game'} refreshed` });
     } catch {
       toaster.toast({ title: 'Error', body: 'Failed to refresh game' });
     } finally {
+      refreshingGamesRef.current.delete(appId);
       setRefreshingGameIds((current) => current.filter((id) => id !== appId));
     }
+  };
+
+  const handleSortChange = (nextSort: LibrarySort) => {
+    if (nextSort === sortRef.current) return;
+
+    sortRef.current = nextSort;
+    setSort(nextSort);
+    try {
+      globalThis.localStorage?.setItem(SORT_STORAGE_KEY, nextSort);
+    } catch {
+      // Storage can be unavailable in the Steam UI.
+    }
+    void loadGames();
   };
 
   const openGameContextMenu = (appId: string, parent?: EventTarget | null) => {
@@ -275,6 +487,10 @@ const LibraryPage: FC = () => {
     );
   };
 
+  const { games, featured } = library;
+  const visibleGames = featured
+    ? [featured.game, ...games.filter((game) => game.AppID !== featured.game.AppID)]
+    : games;
   const isSyncRunning = syncStatus.State === 'running';
   const isSyncError = syncStatus.State === 'error';
   const syncMessage = isSyncError
@@ -307,7 +523,7 @@ const LibraryPage: FC = () => {
   };
 
   return (
-    <div style={styles.wrapper}>
+    <div style={{ ...styles.wrapper, marginInline: 0 }}>
       <style>{libraryStyles}</style>
       {(isSyncRunning || (isSyncError && !isFailureDismissed)) && (
         <div
@@ -323,7 +539,26 @@ const LibraryPage: FC = () => {
       )}
       <div className='sentinel-library-scroll'>
         {!showInitialSpinner && !showEmptyState && (
-          <DialogHeader className={'sentinel-library-header'}>Library</DialogHeader>
+          <div className='sentinel-library-toolbar'>
+            <DialogHeader className='sentinel-library-header'>Library</DialogHeader>
+            <Focusable className='sentinel-library-sort' flow-children='right' role='group' aria-label='Sort games'>
+              {SORT_OPTIONS.map(({ value, label, icon: Icon }) => (
+                <Focusable
+                  key={value}
+                  className='sentinel-library-sort-button'
+                  focusClassName='sentinel-library-sort-button-focus'
+                  noFocusRing
+                  role='button'
+                  title={label}
+                  aria-label={label}
+                  aria-pressed={sort === value}
+                  onActivate={() => handleSortChange(value)}
+                >
+                  <Icon size={20} aria-hidden='true' />
+                </Focusable>
+              ))}
+            </Focusable>
+          </div>
         )}
         <ScrollPanel {...{ fnScrollIntoViewHandler: restorePending && returnGameId ? () => true : undefined }}>
           {showInitialSpinner ? (
@@ -340,7 +575,7 @@ const LibraryPage: FC = () => {
           ) : (
             <>
               <Focusable className='sentinel-library-grid' ref={gridRef} autoFocus={!returnGameId}>
-                {games.map((game) => {
+                {visibleGames.map((game) => {
                   const progress = computeProgress(game.Achievement.List);
                   const isRefreshing = refreshingGameIds.includes(game.AppID);
                   return (
@@ -363,6 +598,11 @@ const LibraryPage: FC = () => {
                       name={game.Name}
                       progress={progress}
                       isRefreshing={isRefreshing}
+                      featuredContent={
+                        game === featured?.game ? (
+                          <LatestUnlockCard game={game} achievement={featured.achievement} progress={progress} />
+                        ) : undefined
+                      }
                       onActivate={() => openGame(game.AppID)}
                       onOpenContextMenu={(parent) => void openGameContextMenu(game.AppID, parent)}
                     />
