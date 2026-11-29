@@ -6,7 +6,7 @@ import { motion, type Variants } from 'framer-motion';
 import { ArrowDown, ArrowUp, Clock, Gamepad2, Percent, Settings } from 'lucide-react';
 import { Link } from 'react-router';
 import EmptyState from '@/shared/components/empty-state';
-import { computeProgress } from '@/shared/utils';
+import { computeProgress, formatFeaturedUnlockTime } from '@/shared/utils';
 import { useGames } from '@/shared/context/games-context';
 import { useUpdate } from '@/shared/context/update-context';
 import logo from '@/assets/images/sentinel.webp';
@@ -14,15 +14,6 @@ import missingCover from '@/assets/images/missing-cover.png';
 import { HeaderPortal } from '@/shared/components/header/header';
 import { LibrarySort } from '@wa/sentinel/backend/steam';
 
-const formatFeaturedUnlockTime = (timestamp: number): string => {
-  const tsSeconds = timestamp > Math.floor(Date.now() / 1000) ? Math.floor(timestamp / 1000) : timestamp;
-  const date = new Date(tsSeconds * 1000);
-  const day = String(date.getDate()).padStart(2, '0');
-  const month = date.toLocaleString('en-US', { month: 'short' });
-  const year = date.getFullYear();
-  const time = date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-  return `${day} ${month}, ${year} · ${time}`;
-};
 
 const SORT_OPTIONS = [
   { value: LibrarySort.LibrarySortLatestUnlock, label: 'Latest unlock', icon: Clock },
