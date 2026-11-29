@@ -45,11 +45,17 @@ const achievementStyles = `
 
     ${rareAchievementGlowStyles}
 
+    .sentinel-achievement-scroll {
+        padding-inline: 12px;
+        box-sizing: border-box;
+    }
+
     .sentinel-achievement-container {
         display: grid;
-        grid-template-columns: minmax(200px, 300px) 1fr;
+        grid-template-columns: minmax(200px, 300px) minmax(0, 1fr);
         align-items: start;
-        gap: 8px;
+        gap: 24px;
+        padding-inline: calc(2.8vw + 8px);
     }
 
     .sentinel-achievement-sidebar {
@@ -65,38 +71,52 @@ const achievementStyles = `
         display: flex;
         padding: 0;
         width: 100%;
-        margin-inline-end: 16px;
     }
 
     .sentinel-achievement-stats {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 16px;
+        background: rgba(255, 255, 255, 0.05);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        overflow: hidden;
         animation-name: fadeIn;
         animation-timing-function: ease-in;
         animation-duration: 300ms;
-        margin-block-start: 8px
     }
 
-    .sentinel-achievement-stats-card {
-        background: rgba(255, 255, 255, 0.05);
-        border-radius: 8px;
-        padding: 12px;
-        text-align: center;
-        flex: 1;
+    .sentinel-achievement-stat-summary {
+        padding: 16px;
+    }
+
+    .sentinel-achievement-stat-topline {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 8px;
+        margin-bottom: 8px;
+    }
+
+    .sentinel-achievement-stat-row {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 12px 16px;
+        border-top: 1px solid rgba(255, 255, 255, 0.1);
+        color: #8b929a;
     }
 
     .sentinel-achievement-stat-value {
-        font-size: 18px;
+        color: #fff;
         font-weight: bold;
-        display: block;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .sentinel-achievement-stat-topline .sentinel-achievement-stat-value {
+        font-size: 26px;
     }
 
     .sentinel-achievement-stat-label {
         font-size: 12px;
         color: #8b929a;
-        display: block;
-        margin-block-start: 2px;
+        text-transform: uppercase;
     }
 
     .sentinel-achievement-header {
@@ -154,6 +174,10 @@ const achievementStyles = `
         padding-inline: 8px;
         gap: 8px;
         scroll-margin-top: 70px;
+    }
+
+    .sentinel-achievement-item + .sentinel-achievement-item {
+        margin-block-start: 8px;
     }
 
     .sentinel-achievement-icon-frame {
@@ -300,42 +324,44 @@ const AchievementsPage: FC = () => {
   }
 
   return (
-    <div style={styles.wrapper}>
+    <div style={{ ...styles.wrapper, marginInline: 0 }}>
       <style>{achievementStyles}</style>
       <div className='sentinel-achievement-container'>
         <div className='sentinel-achievement-sidebar'>
           <div className='sentinel-achievement-sidebar-image'>
             <LibraryImage src={game.PortraitImage} fallbackSrc={game.FallbackPortraitImage} alt={game.Name} />
           </div>
-          <ProgressBar nProgress={stats.percentage} focusable={false} />
           <div className='sentinel-achievement-stats'>
-            <div className='sentinel-achievement-stats-card'>
-              <span className='sentinel-achievement-stat-value'>{stats.percentage}%</span>
-              <span className='sentinel-achievement-stat-label'>Complete</span>
+            <div className='sentinel-achievement-stat-summary'>
+              <div className='sentinel-achievement-stat-topline'>
+                <strong className='sentinel-achievement-stat-value'>{stats.percentage}%</strong>
+                <span className='sentinel-achievement-stat-label'>Complete</span>
+              </div>
+              <ProgressBar nProgress={stats.percentage} focusable={false} />
             </div>
-            <div className='sentinel-achievement-stats-card'>
+            <div className='sentinel-achievement-stat-row'>
+              <span>Unlocked</span>
               <span className='sentinel-achievement-stat-value'>
-                {stats.achievedCount}/{stats.totalCount}
+                {stats.achievedCount} / {stats.totalCount}
               </span>
-              <span className='sentinel-achievement-stat-label'>Total</span>
             </div>
-            <div className='sentinel-achievement-stats-card'>
+            <div className='sentinel-achievement-stat-row'>
+              <span>Hidden</span>
               <span className='sentinel-achievement-stat-value'>
-                {stats.hiddenEarned}/{stats.hiddenTotal}
+                {stats.hiddenEarned} / {stats.hiddenTotal}
               </span>
-              <span className='sentinel-achievement-stat-label'>Hidden</span>
             </div>
-            <div className='sentinel-achievement-stats-card'>
+            <div className='sentinel-achievement-stat-row'>
+              <span>Visible</span>
               <span className='sentinel-achievement-stat-value'>
-                {stats.visibleEarned}/{stats.visibleTotal}
+                {stats.visibleEarned} / {stats.visibleTotal}
               </span>
-              <span className='sentinel-achievement-stat-label'>Visible</span>
             </div>
           </div>
         </div>
 
         {/*//@ts-ignore-check*/}
-        <ScrollPanel style={styles.achList}>
+        <ScrollPanel className='sentinel-achievement-scroll' style={styles.achList}>
           <div className={joinClassNames(quickAccessControlsClasses.PanelSectionTitle, 'sentinel-achievement-header')}>
             <Marquee>{game.Name}</Marquee>
             <Focusable flow-children='right' className='sentinel-achievement-sort-buttons'>
