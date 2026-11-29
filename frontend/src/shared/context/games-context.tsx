@@ -1,13 +1,16 @@
 import type { FC, ReactNode } from 'react';
 import { showToast } from '@/shared/components/toast';
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { LibrarySort, LibrarySyncStatus, type GameBasics } from '@wa/sentinel/backend/steam';
+import { LibrarySort, LibrarySyncStatus, type GameBasics, type LatestUnlock } from '@wa/sentinel/backend/steam';
 import { Events } from '@wailsio/runtime';
 import { GetLibrarySyncStatus, LoadAllCachedGameData, RefetchGameData } from '@wa/sentinel/backend/steam/service';
 import LibrarySyncAlert from '@/shared/components/library-sync-alert';
 
 interface GamesContextType {
   games: (GameBasics | null)[];
+  latestUnlock: LatestUnlock | null;
+  sort: LibrarySort;
+  setSort: (sort: LibrarySort) => void;
   loading: boolean;
   syncStatus: LibrarySyncStatus;
   refresh: () => Promise<void>;
@@ -30,11 +33,29 @@ interface GamesProviderProps {
 }
 
 const SYNC_POLL_INTERVAL_MS = 1000;
+const STORAGE_KEY = 'dashboard-sort';
 
 const emptySyncStatus = new LibrarySyncStatus({ State: 'idle', Current: 0, Total: 0, Failed: 0 });
 
 export const GamesProvider: FC<GamesProviderProps> = ({ children }) => {
   const [games, setGames] = useState<(GameBasics | null)[]>([]);
+  const [latestUnlock, setLatestUnlock] = useState<LatestUnlock | null>(null);
+  const [sort, setSortState] = useState<LibrarySort>(() => {
+    const saved = localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem('library-sort');
+    return Object.values(LibrarySort).find((value) => value && value === saved)
+      ?? LibrarySort.LibrarySortLatestUnlock;
+  });
+  const sortRef = useRef(sort);
+  const requestRef = useRef(0);
+  const setSort = (value: LibrarySort) => {
+    if (value === sortRef.current) {
+      return;
+    }
+    sortRef.current = value;
+    setSortState(value);
+    localStorage.setItem(STORAGE_KEY, value);
+    void loadCachedGames(false);
+  };
   const [loading, setLoading] = useState(true);
   const [syncStatus, setSyncStatus] = useState<LibrarySyncStatus>(emptySyncStatus);
   const [isInitialized, setIsInitialized] = useState(false);
@@ -61,14 +82,18 @@ export const GamesProvider: FC<GamesProviderProps> = ({ children }) => {
   };
 
   const loadCachedGames = useCallback(async (showLoading = false) => {
+    const request = ++requestRef.current;
     if (showLoading) {
       setLoading(true);
     }
 
     try {
-      const data = await LoadAllCachedGameData(LibrarySort.LibrarySortNone);
-      setGames(data);
-      return data;
+      const data = await LoadAllCachedGameData(sortRef.current);
+      if (request === requestRef.current && data) {
+        setGames(data.games);
+        setLatestUnlock(data.latestUnlock);
+      }
+      return data?.games ?? [];
     } catch (error) {
       console.error(error);
       return [];
@@ -101,6 +126,7 @@ export const GamesProvider: FC<GamesProviderProps> = ({ children }) => {
       }
 
       replaceGame(refreshedGame);
+      await loadCachedGames(false);
       showToast(`${refreshedGame.Name || 'Game'} refreshed`);
     } catch (error) {
       console.error(`Failed to refresh game ${appID}:`, error);
@@ -142,14 +168,10 @@ export const GamesProvider: FC<GamesProviderProps> = ({ children }) => {
     const handleInitialLoad = async () => {
       try {
         const [data, currentSyncStatus] = await Promise.all([
-          LoadAllCachedGameData(LibrarySort.LibrarySortNone).catch((error) => {
-            console.error(error);
-            return [];
-          }),
+          loadCachedGames(false),
           GetLibrarySyncStatus()
         ]);
 
-        setGames(data);
         setSyncStatus(currentSyncStatus);
         lastSyncCurrentRef.current = currentSyncStatus.Current;
         setIsInitialized(currentSyncStatus.State !== 'running');
@@ -164,7 +186,7 @@ export const GamesProvider: FC<GamesProviderProps> = ({ children }) => {
       }
     };
     handleInitialLoad();
-  }, []);
+  }, [loadCachedGames]);
 
   useEffect(() => {
     if (syncStatus.State !== 'running' && syncStatus.State !== 'idle') {
@@ -223,7 +245,7 @@ export const GamesProvider: FC<GamesProviderProps> = ({ children }) => {
   }, []);
 
   return (
-    <GamesContext.Provider value={{ games, loading, syncStatus, refresh, refreshGame, isRefreshingGame }}>
+    <GamesContext.Provider value={{ games, latestUnlock, sort, setSort, loading, syncStatus, refresh, refreshGame, isRefreshingGame }}>
       <LibrarySyncAlert syncStatus={syncStatus} />
       {children}
     </GamesContext.Provider>

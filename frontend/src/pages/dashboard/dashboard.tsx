@@ -1,8 +1,9 @@
 import './dashboard.scss';
 import type { CSSProperties, FC } from 'react';
+import { useMemo } from 'react';
 import { motion, type Variants } from 'framer-motion';
 
-import { Gamepad2, Settings } from 'lucide-react';
+import { ArrowDown, ArrowUp, Clock, Gamepad2, Percent, Settings } from 'lucide-react';
 import { Link } from 'react-router';
 import EmptyState from '@/shared/components/empty-state';
 import { computeProgress } from '@/shared/utils';
@@ -11,6 +12,24 @@ import { useUpdate } from '@/shared/context/update-context';
 import logo from '@/assets/images/sentinel.webp';
 import missingCover from '@/assets/images/missing-cover.png';
 import { HeaderPortal } from '@/shared/components/header/header';
+import { LibrarySort } from '@wa/sentinel/backend/steam';
+
+const formatFeaturedUnlockTime = (timestamp: number): string => {
+  const tsSeconds = timestamp > Math.floor(Date.now() / 1000) ? Math.floor(timestamp / 1000) : timestamp;
+  const date = new Date(tsSeconds * 1000);
+  const day = String(date.getDate()).padStart(2, '0');
+  const month = date.toLocaleString('en-US', { month: 'short' });
+  const year = date.getFullYear();
+  const time = date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return `${day} ${month}, ${year} · ${time}`;
+};
+
+const SORT_OPTIONS = [
+  { value: LibrarySort.LibrarySortLatestUnlock, label: 'Latest unlock', icon: Clock },
+  { value: LibrarySort.LibrarySortNameAsc, label: 'A–Z', icon: ArrowUp },
+  { value: LibrarySort.LibrarySortNameDesc, label: 'Z–A', icon: ArrowDown },
+  { value: LibrarySort.LibrarySortCompletionDesc, label: 'Completion %', icon: Percent }
+] as const;
 
 const containerVariants = {
   hidden: { opacity: 0 },
@@ -37,8 +56,19 @@ const itemVariants: Variants = {
 
 const Dashboard: FC = () => {
   const { release } = useUpdate();
-  const { games, loading, syncStatus, isRefreshingGame } = useGames();
+  const { games, latestUnlock, sort, setSort, loading, syncStatus, isRefreshingGame } = useGames();
   const showLoader = loading || (syncStatus.State === 'running' && games.length === 0);
+  const featured = useMemo(() => {
+    if (!latestUnlock || latestUnlock.latestUnlock <= 0) return null;
+
+    const game = games.find((candidate) => candidate?.AppID === latestUnlock.appId);
+    const achievement = game?.Achievement.List?.find(
+      (item) => item?.CurrentAch?.earned && item.CurrentAch.earned_time === latestUnlock.latestUnlock
+    );
+    return game && achievement
+      ? { game, achievement, progress: computeProgress(game.Achievement.List), timestamp: latestUnlock.latestUnlock }
+      : null;
+  }, [games, latestUnlock]);
 
   return (
     <main className='full-layout'>
@@ -72,6 +102,21 @@ const Dashboard: FC = () => {
           <span className='dashboard-game-count' aria-label={`${games.length} games`}>
             {games.length}
           </span>
+          <div className='dashboard-sort' role='group' aria-label='Sort games'>
+            {SORT_OPTIONS.map(({ value, label, icon: Icon }) => (
+              <button
+                type='button'
+                key={value}
+                className={sort === value ? 'active' : ''}
+                onClick={() => setSort(value)}
+                title={label}
+                aria-label={label}
+                aria-pressed={sort === value}
+              >
+                <Icon size={20} aria-hidden='true' />
+              </button>
+            ))}
+          </div>
         </div>
 
         {showLoader ? (
@@ -91,8 +136,43 @@ const Dashboard: FC = () => {
           />
         ) : (
           <motion.div className='games-container' variants={containerVariants} initial='hidden' animate='visible'>
+            {featured && (
+              <motion.div
+                variants={itemVariants}
+                className={`games-item-featured ${isRefreshingGame(featured.game.AppID) ? 'is-refreshing' : ''}`}
+                style={{ '--custom-contextmenu': 'game-card-menu', '--custom-contextmenu-data': JSON.stringify({ appId: featured.game.AppID }) } as CSSProperties}
+              >
+                <Link
+                  className='games-item-featured-card card'
+                  to={`/game/${featured.game.AppID}`}
+                  preventScrollReset
+                  state={{ game: featured.game }}
+                  aria-label={`Open ${featured.game.Name} achievements, ${featured.progress}% complete`}
+                >
+                  <div className='games-item-featured-art'>
+                    <img src={featured.game.HeaderImage || missingCover} alt='' onError={(event) => { event.currentTarget.src = missingCover; }} />
+                    <span className='badge'>Latest unlock</span>
+                  </div>
+                  <div className='games-item-featured-footer'>
+                    <div className='games-item-featured-info'>
+                      <div className='games-item-featured-meta'>
+                        <div className='games-item-featured-achievement'>{featured.achievement.DisplayName}</div>
+                        <div className='games-item-featured-time'>{formatFeaturedUnlockTime(featured.timestamp)}</div>
+                      </div>
+                      <strong className='games-item-featured-progress'>{featured.progress}%</strong>
+                    </div>
+                    <progress value={featured.progress} max={100} aria-label={`${featured.game.Name} completion`} />
+                  </div>
+                </Link>
+                {isRefreshingGame(featured.game.AppID) && (
+                  <div className='games-item-refreshing' aria-live='polite' aria-busy='true' data-spinner='small'>
+                    <span>Refreshing...</span>
+                  </div>
+                )}
+              </motion.div>
+            )}
             {games.map((game, idx) => {
-              if (!game) {
+              if (!game || game.AppID === featured?.game.AppID) {
                 return null;
               }
 

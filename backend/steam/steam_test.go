@@ -16,12 +16,16 @@ import (
 
 func TestLoadAllCachedGameData_SortPreservesAchievementProgress(t *testing.T) {
 	oldGames, oldAchievements := backend.GameCacheDir, backend.ACHCacheDataDir
+	oldDataDir := backend.DataDir
 	tmpDir := t.TempDir()
+	backend.DataDir = tmpDir
 	backend.GameCacheDir = filepath.Join(tmpDir, "games")
 	backend.ACHCacheDataDir = filepath.Join(tmpDir, "progress")
 	t.Cleanup(func() {
 		backend.GameCacheDir, backend.ACHCacheDataDir = oldGames, oldAchievements
+		backend.DataDir = oldDataDir
 	})
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "latest-unlock.json"), []byte(`{"appId":"2","latestUnlock":200}`), 0600))
 
 	service := &Service{
 		Config: &config.File{Language: types.Language{API: "english"}},
@@ -52,10 +56,11 @@ func TestLoadAllCachedGameData_SortPreservesAchievementProgress(t *testing.T) {
 		{LibrarySortCompletionDesc, []string{"1", "2", "3"}},
 	} {
 		t.Run(string(tc.order), func(t *testing.T) {
-			games, err := service.LoadAllCachedGameData(tc.order)
+			library, err := service.LoadAllCachedGameData(tc.order)
 			require.NoError(t, err)
-			require.Len(t, games, len(tc.ids))
-			for i, game := range games {
+			assert.Equal(t, &LatestUnlock{AppID: "2", LatestUnlock: 200}, library.LatestUnlock)
+			require.Len(t, library.Games, len(tc.ids))
+			for i, game := range library.Games {
 				assert.Equal(t, tc.ids[i], game.AppID)
 				if game.AppID == "2" {
 					require.Len(t, game.Achievement.List, 2)
@@ -139,11 +144,11 @@ func TestLoadAllCachedGameData_MissingCacheDirectoryReturnsEmptySlice(t *testing
 
 	svc := &Service{Config: &config.File{Language: types.Language{API: "english"}}}
 
-	games, err := svc.LoadAllCachedGameData(LibrarySortNone)
+	library, err := svc.LoadAllCachedGameData(LibrarySortNone)
 
-	assert.NoError(t, err)
-	assert.NotNil(t, games)
-	assert.Empty(t, games)
+	require.NoError(t, err)
+	assert.NotNil(t, library.Games)
+	assert.Empty(t, library.Games)
 }
 
 func TestLoadAllCachedGameData_EmptyCacheDirectoryReturnsEmptySlice(t *testing.T) {
@@ -159,11 +164,11 @@ func TestLoadAllCachedGameData_EmptyCacheDirectoryReturnsEmptySlice(t *testing.T
 
 	svc := &Service{Config: &config.File{Language: lang}}
 
-	games, err := svc.LoadAllCachedGameData(LibrarySortNone)
+	library, err := svc.LoadAllCachedGameData(LibrarySortNone)
 
-	assert.NoError(t, err)
-	assert.NotNil(t, games)
-	assert.Empty(t, games)
+	require.NoError(t, err)
+	assert.NotNil(t, library.Games)
+	assert.Empty(t, library.Games)
 }
 
 func TestFetchAppDetailsBulk_Cached(t *testing.T) {
