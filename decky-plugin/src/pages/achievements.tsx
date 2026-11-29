@@ -10,14 +10,14 @@ import {
   Marquee,
   ProgressBar,
   ScrollPanel,
-  staticClasses
+  quickAccessControlsClasses
 } from '@decky/ui';
 
 import { LibraryImage } from '@/shared/components/library-image';
 import { ASSET_URL, BASE_URL, Fetcher } from '@/shared/utils/fetcher';
 import type { GameBasics } from '@/shared/types/_generated/sentinel/backend/steam/models';
 import { decorateGames, type DeckyGameBasics } from '@/shared/utils/steamgrid';
-import { computeProgress } from '@/shared/utils/utils';
+import { computeProgress, unlockDate } from '@/shared/utils/utils';
 import { styles } from '@/shared/styles';
 import { rareAchievementGlowStyles } from '@/shared/rare-achievement-glow';
 import { FaArrowDown, FaArrowUp, FaClock, FaHistory } from 'react-icons/fa';
@@ -36,8 +36,7 @@ const SORT_OPTIONS: { value: SortOption; icon: ReactNode }[] = [
 
 function formatUnlockTime(timestamp: number | undefined): string {
   if (!timestamp) return 'Locked';
-  const tsSeconds = timestamp > Math.floor(Date.now() / 1000) ? Math.floor(timestamp / 1000) : timestamp;
-  return new Date(tsSeconds * 1000).toLocaleString();
+  return unlockDate(timestamp).toLocaleString();
 }
 
 //language=css
@@ -337,7 +336,7 @@ const AchievementsPage: FC = () => {
 
         {/*//@ts-ignore-check*/}
         <ScrollPanel style={styles.achList}>
-          <div className={joinClassNames(staticClasses.PanelSectionTitle, 'sentinel-achievement-header')}>
+          <div className={joinClassNames(quickAccessControlsClasses.PanelSectionTitle, 'sentinel-achievement-header')}>
             <Marquee>{game.Name}</Marquee>
             <Focusable flow-children='right' className='sentinel-achievement-sort-buttons'>
               {SORT_OPTIONS.map((opt) => (
@@ -358,11 +357,14 @@ const AchievementsPage: FC = () => {
             </Focusable>
           </div>
           <div className={joinClassNames(achievementPageClasses.AchievementTabs, 'sentinel-achievement-tabs')}>
-            <div className={joinClassNames(achievementListClasses.AchievementList)}>
+            <div>
               {sortedUnlocked.length > 0 && (
                 <>
                   <DialogHeader
-                    className={joinClassNames(staticClasses.PanelSectionTitle, 'sentinel-achievement-subheader')}
+                    className={joinClassNames(
+                      quickAccessControlsClasses.PanelSectionTitle,
+                      'sentinel-achievement-subheader'
+                    )}
                   >
                     Unlocked Achievements({sortedUnlocked.length})
                   </DialogHeader>
@@ -396,7 +398,7 @@ const AchievementsPage: FC = () => {
                         </div>
 
                         <div className='sentinel-achievement-meta'>
-                          <div className={achievementListClasses.AchievementTitle}>{ach.DisplayName}</div>
+                          <div className={achievementListClasses.Title}>{ach.DisplayName}</div>
                           <div className={joinClassNames(achievementListClasses.AchievementDescription)}>
                             {ach.Description || ''}
                           </div>
@@ -437,7 +439,10 @@ const AchievementsPage: FC = () => {
               {sortedLocked.length > 0 && (
                 <>
                   <DialogHeader
-                    className={joinClassNames(staticClasses.PanelSectionTitle, 'sentinel-achievement-subheader')}
+                    className={joinClassNames(
+                      quickAccessControlsClasses.PanelSectionTitle,
+                      'sentinel-achievement-subheader'
+                    )}
                   >
                     Locked Achievements({sortedLocked.length})
                   </DialogHeader>
@@ -474,7 +479,7 @@ const AchievementsPage: FC = () => {
                         ) : null}
 
                         <div className='sentinel-achievement-meta'>
-                          <div className={achievementListClasses.AchievementTitle}>{ach.DisplayName}</div>
+                          <div className={achievementListClasses.Title}>{ach.DisplayName}</div>
                           <div
                             className={joinClassNames(
                               achievementListClasses.AchievementDescription,
