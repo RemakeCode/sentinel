@@ -1,5 +1,5 @@
 import { injectCssIntoTab, removeCssFromTab } from '@decky/api';
-import { findModule } from '@decky/ui';
+import { findScopeDetailsByVar } from '@decky/ui';
 import { sentinelLogger } from '@/shared/utils/logger';
 
 export const toastViewSize = { width: 400, height: 110 };
@@ -8,6 +8,21 @@ const parentTab = 'Steam Big Picture Mode';
 let stylePromise: Promise<string | undefined> | undefined;
 let pendingToasts = 0;
 let generation = 0;
+
+function findToastPlaceholder(): string | undefined {
+  const [scope, getToastClasses] = findScopeDetailsByVar(
+    (value) =>
+      typeof value === 'function' &&
+      value.toString().includes('k_EPositionTopLeft') &&
+      value.toString().includes('k_EPositionBottomLeft') &&
+      /return\s*\[\s*[$\w]+\(\s*[$\w]+\s*,/.test(value.toString())
+  );
+  if (!scope || !getToastClasses) return undefined;
+
+  const placeholderVariable = getToastClasses.toString().match(/return\s*\[\s*[$\w]+\(\s*([$\w]+)\s*,/)?.[1];
+  const placeholderClass = placeholderVariable && scope[placeholderVariable];
+  return typeof placeholderClass === 'string' && /^[\w-]+$/.test(placeholderClass) ? placeholderClass : undefined;
+}
 
 export async function restoreToastView(): Promise<void> {
   const pendingStyle = stylePromise;
@@ -27,15 +42,13 @@ export async function prepareToastView(): Promise<() => void> {
   const currentGeneration = generation;
   pendingToasts++;
   if (!stylePromise) {
-    const classes = findModule((module) => module?.GamepadToastPlaceholder) as
-      | { GamepadToastPlaceholder: string }
-      | undefined;
-    stylePromise = classes
+    const placeholderClass = findToastPlaceholder();
+    stylePromise = placeholderClass
       ? Promise.resolve()
           .then(() =>
             injectCssIntoTab(
               parentTab,
-              `.${classes.GamepadToastPlaceholder} {
+              `.${placeholderClass} {
             width: ${toastViewSize.width}px !important;
             height: ${toastViewSize.height}px !important;
           }`

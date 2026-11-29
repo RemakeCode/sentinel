@@ -5,7 +5,7 @@ import { FaBook, FaGear } from 'react-icons/fa6';
 import { NOTIFICATION_SSE_URL } from '@/shared/utils/fetcher';
 import type { Notification } from '@/shared/types/Notification';
 import { getNotificationTab } from '@/shared/utils/utils';
-import { steamToastClasses, ToastBody, ToastTitle } from '@/shared/components/toast';
+import { ToastBody, ToastTitle } from '@/shared/components/toast';
 import { initTracker, type TrackerCleanup } from '@/shared/utils/non-steam-game-tracker';
 import MainPage from '@/pages/main';
 import SettingsPage from '@/pages/settings/settings';
@@ -71,8 +71,8 @@ const toasterStyles = `
 
 
       /* Release the native slots while retaining Steam's card and text styling. */
-      > .${steamToastClasses?.Header},
-      > .${steamToastClasses?.Body} {
+      > :has(.sentinel-toast-game-name),
+      > :has(.sentinel-toast-layout) {
         height: auto;
         min-height: 0;
         min-width: 0;
@@ -82,7 +82,7 @@ const toasterStyles = `
         -webkit-line-clamp: unset;
       }
 
-      > .${steamToastClasses?.Header} > .${steamToastClasses?.Title} {
+      > :has(.sentinel-toast-game-name) > :has(.sentinel-toast-game-name) {
         display: block;
         width: 100%;
         margin-right: 0;
