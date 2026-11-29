@@ -9,11 +9,11 @@ import {
   Navigation,
   PanelSection,
   PanelSectionRow,
-  ProgressBar,
-  Spinner
+  ProgressBar
 } from '@decky/ui';
 import { FaUnlock } from 'react-icons/fa';
 import { EmptyState } from '@/shared/components/empty-state';
+import LoadingSpinner from '@/shared/components/loading-spinner';
 import { ASSET_URL, BASE_URL, Fetcher } from '@/shared/utils/fetcher';
 import {
   getTrackerStatus,
@@ -337,7 +337,7 @@ const MainPage: FC = () => {
     return (
       <div aria-busy='true' aria-label='Loading' className='sentinel-qam-loader'>
         <style>{mainStyles}</style>
-        <Spinner />
+        <LoadingSpinner />
       </div>
     );
   }

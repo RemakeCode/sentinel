@@ -8,7 +8,6 @@ import {
   ProgressBar,
   ReactRouter,
   ScrollPanel,
-  Spinner,
   showContextMenu
 } from '@decky/ui';
 import { toaster } from '@decky/api';
@@ -16,6 +15,7 @@ import { FaArrowDown, FaArrowUp, FaClock, FaPercent } from 'react-icons/fa6';
 import missingCover from '../../../../frontend/src/assets/images/missing-cover.png';
 import { LibraryImage, libraryImageClassName } from '@/shared/components/library-image';
 import { EmptyState } from '@/shared/components/empty-state';
+import LoadingSpinner from '@/shared/components/loading-spinner';
 import { ASSET_URL, BASE_URL, Fetcher } from '@/shared/utils/fetcher';
 import { computeProgress, unlockDate } from '@/shared/utils/utils';
 import {
@@ -102,11 +102,6 @@ const libraryStyles = `
     display: flex;
     align-items: center;
     justify-content: center;
-  }
-
-  .sentinel-library-loader svg {
-    width: 48px;
-    height: 48px;
   }
 
   .sentinel-library-sync {
@@ -563,7 +558,7 @@ const LibraryPage: FC = () => {
         <ScrollPanel {...{ fnScrollIntoViewHandler: restorePending && returnGameId ? () => true : undefined }}>
           {showInitialSpinner ? (
             <div className='sentinel-library-loader' aria-busy='true'>
-              <Spinner />
+              <LoadingSpinner size='48px' />
             </div>
           ) : showEmptyState ? (
             <EmptyState
