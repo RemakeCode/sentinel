@@ -7,7 +7,6 @@ import {
   Field,
   Focusable,
   showModal,
-  Spinner,
   TextField,
   Tabs,
   DialogBody,
@@ -19,6 +18,7 @@ import type { AppSearchResult } from '@/shared/types/_generated/sentinel/backend
 import { GBESetupModal } from '@/pages/settings/achievement-setup/gbe-setup-modal';
 import { GBEUndoModal } from '@/pages/settings/achievement-setup/gbe-undo-modal';
 import { subscribeGBESetupUpdates } from '@/shared/utils/gbe-setup-events';
+import LoadingSpinner from '@/shared/components/loading-spinner';
 
 const fetcher = new Fetcher();
 
@@ -41,6 +41,11 @@ const achievementSetupStyles = `
     width: 18px;
     height: 18px;
     pointer-events: none;
+  }
+
+  .sentinel-spinner-wrapper.sentinel-achievement-search-spinner {
+    width: 18px;
+    height: 18px;
   }
 
   .sentinel-achievement-selected-game-label {
@@ -260,7 +265,7 @@ export const AchievementSetupContent: FC = () => {
                           }}
                           label='Search game name on Steam'
                         />
-                        {searchStatus === 'loading' && <Spinner className='sentinel-achievement-search-spinner' />}
+                        {searchStatus === 'loading' && <LoadingSpinner className='sentinel-achievement-search-spinner' size='18px' />}
                       </div>
 
                       {searchStatus === 'results' && (
