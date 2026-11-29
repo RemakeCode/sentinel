@@ -31,9 +31,23 @@
     display: flex;
     align-items: center;
     gap: var(--space-3);
-    padding-block-end: var(--space-4);
+    position: sticky;
+    top: 80px;
+    z-index: 5;
+    min-height: 64px;
+    padding-block: var(--space-4);
     margin-block-end: var(--space-6);
     border-bottom: 1px solid var(--border);
+    background: var(--background);
+
+    &::before {
+      content: '';
+      position: absolute;
+      inset: 100% 0 auto;
+      height: var(--space-6);
+      background: var(--background);
+      pointer-events: none;
+    }
 
     h2 {
       margin: 0;

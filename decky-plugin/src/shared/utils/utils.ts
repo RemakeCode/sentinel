@@ -26,3 +26,4 @@ export const getNotificationTab = async () => {
   }
   return notificationTabCache;
 };
+

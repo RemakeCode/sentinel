@@ -204,9 +204,9 @@
     &-item {
       padding-block: var(--space-4);
       display: flex;
-      align-items: center;
       gap: var(--space-4);
       min-height: 100px;
+      margin-block-end: 0;
 
       & + & {
         border-top: 1px solid var(--border);
@@ -214,11 +214,12 @@
     }
 
     &-icon {
-      width: 80px;
-      height: 80px;
+      width: 90px;
+      height: 90px;
       flex-shrink: 0;
       overflow: hidden;
       border-radius: var(--radius-medium);
+      border: 1px solid var(--muted);
 
       img {
         width: 100%;
@@ -273,22 +274,28 @@
     &-info {
       display: flex;
       flex-direction: column;
-      gap: var(--space-1);
+      gap: calc(var(--space-1) / 2);
       justify-content: start;
       min-width: 0;
+      min-height: 90px;
       flex: 1;
       overflow-wrap: anywhere;
     }
 
     &-title {
       font-weight: var(--font-semibold);
-      font-size: var(--text-4);
+      font-size: var(--text-5);
       line-height: 1.4;
     }
 
     &-desc {
       color: var(--muted-foreground);
       font-size: var(--text-6);
+      display: -webkit-box;
+      line-height: 1.4;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      overflow: hidden;
 
       > .blur {
         filter: blur(4px);
@@ -305,6 +312,8 @@
       display: flex;
       align-items: center;
       gap: var(--space-3);
+      margin-top: auto;
+      line-height: 1.4;
 
       progress {
         max-width: 200px;
@@ -323,19 +332,18 @@
       flex-direction: column;
       gap: var(--space-1);
       margin-left: auto;
-      padding-inline-start: var(--space-4);
-      align-self: center;
+      padding-inline-start: var(--space-18);
       min-width: 0;
       flex: 0 0 auto;
       text-align: right;
+      font-size: var(--text-6);
+      font-weight: var(--font-semibold);
     }
 
     &-unlocktime {
       color: var(--muted-foreground);
       white-space: nowrap;
       background: none;
-      font-weight: var(--font-bold);
-      font-size: var(--text-6);
     }
 
     &-global-percent {
@@ -343,8 +351,6 @@
       color: var(--muted-foreground);
       opacity: 0.8;
       background: none;
-      font-size: var(--text-6);
-      font-weight: var(--font-bold);
 
       &.fade-in {
         animation: fadeIn 300ms ease-in forwards;

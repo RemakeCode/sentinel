@@ -1,6 +1,7 @@
 import type { FC } from 'react';
 import { motion, type Variants } from 'framer-motion';
 import type { achievement } from '@wa/sentinel/backend/steam/models';
+import { formatFeaturedUnlockTime } from '@/shared/utils';
 
 const itemVariants: Variants = {
   hidden: { opacity: 0, y: 15 },
@@ -18,11 +19,6 @@ export type AchievementListItemProps = {
   ach: achievement;
 };
 
-export const formatUnlockTime = (timestamp: number | undefined): string => {
-  if (!timestamp) return '';
-  const tsSeconds = timestamp > Math.floor(Date.now() / 1000) ? Math.floor(timestamp / 1000) : timestamp;
-  return new Date(tsSeconds * 1000).toLocaleString();
-};
 
 export const AchievementListItem: FC<AchievementListItemProps> = ({ ach }) => {
   const currentAch = (ach as any).CurrentAch;
@@ -54,13 +50,11 @@ export const AchievementListItem: FC<AchievementListItemProps> = ({ ach }) => {
         )}
       </div>
       <div className='game-details-ach-meta'>
-        <code className='game-details-ach-unlocktime'>
-          {currentAch?.earned_time ? formatUnlockTime(currentAch.earned_time) : 'Locked'}
-        </code>
+        <div className='game-details-ach-unlocktime'>
+          {currentAch?.earned_time ? formatFeaturedUnlockTime(currentAch.earned_time) : 'Locked'}
+        </div>
         {typeof ach.GlobalPercentage === 'number' && (
-          <code className='game-details-ach-global-percent fade-in'>
-            {ach.GlobalPercentage}% of players have this
-          </code>
+          <div className='game-details-ach-global-percent fade-in'>{ach.GlobalPercentage}% of players have this</div>
         )}
       </div>
     </motion.li>
