@@ -223,13 +223,14 @@ body {
 
 progress {
   -webkit-appearance: none;
-  border: 1px solid var(--faint-foreground);
+  border: none;
   opacity: 1;
   display: flex;
   height: 10px;
+  background-color: var(--border);
 
   &::-webkit-progress-bar {
-    background-color: transparent;
+    background-color: var(--border);
   }
 }
 
