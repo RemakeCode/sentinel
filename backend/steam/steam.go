@@ -57,6 +57,16 @@ type LibrarySyncStatus struct {
 	Failed  uint32
 }
 
+type LatestUnlock struct {
+	AppID        string `json:"appId"`
+	LatestUnlock int64  `json:"latestUnlock"`
+}
+
+type LibraryData struct {
+	Games        []*GameBasics `json:"games"`
+	LatestUnlock *LatestUnlock `json:"latestUnlock"`
+}
+
 type gameBasicsResponse struct {
 	Success bool `json:"success"`
 	Data    struct {
@@ -383,8 +393,15 @@ func (s *Service) FetchAppDetailsBulk(appIDs []string, language types.Language) 
 }
 
 // Used in FE
-func (s *Service) LoadAllCachedGameData(order LibrarySort) ([]*GameBasics, error) {
-	cached := make([]*GameBasics, 0)
+func (s *Service) LoadAllCachedGameData(order LibrarySort) (*LibraryData, error) {
+	result := &LibraryData{Games: make([]*GameBasics, 0)}
+	data, err := os.ReadFile(filepath.Join(backend.DataDir, "latest-unlock.json"))
+	if err == nil && len(data) > 0 {
+		var latest LatestUnlock
+		if json.Unmarshal(data, &latest) == nil {
+			result.LatestUnlock = &latest
+		}
+	}
 	language := s.Config.GetLanguage().API
 
 	slog.Info("Loading cached game data for FE", "language", language)
@@ -394,7 +411,7 @@ func (s *Service) LoadAllCachedGameData(order LibrarySort) ([]*GameBasics, error
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			slog.Info("Game cache directory does not exist", "language", language)
-			return cached, nil
+			return result, nil
 		}
 
 		slog.Error("Unable to load cached game data for FE", "error", err)
@@ -403,7 +420,7 @@ func (s *Service) LoadAllCachedGameData(order LibrarySort) ([]*GameBasics, error
 
 	if len(dirs) == 0 {
 		slog.Info("Game cache directory is empty", "language", language)
-		return cached, nil
+		return result, nil
 	}
 
 	allAch, err := s.Ach.LoadAllCachedAch()
@@ -421,13 +438,13 @@ func (s *Service) LoadAllCachedGameData(order LibrarySort) ([]*GameBasics, error
 		}
 
 		s.applyAchievementProgress(gb, allAch[gb.AppID])
-		cached = append(cached, gb)
+		result.Games = append(result.Games, gb)
 	}
 
 	if order != LibrarySortNone {
-		sortLibraryGames(cached, order)
+		sortLibraryGames(result.Games, order)
 	}
-	return cached, nil
+	return result, nil
 }
 
 func sortLibraryGames(games []*GameBasics, order LibrarySort) {

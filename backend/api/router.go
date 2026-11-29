@@ -512,12 +512,12 @@ func (r *Router) handleGetAllGames(w http.ResponseWriter, req *http.Request) err
 		return AppError{Status: http.StatusBadRequest, Message: "unsupported library sort"}
 	}
 
-	games, err := r.Steam.LoadAllCachedGameData(order)
+	library, err := r.Steam.LoadAllCachedGameData(order)
 	if err != nil {
 		return AppError{Status: http.StatusInternalServerError, Message: err.Error()}
 	}
 
-	return JSON(w, http.StatusOK, games)
+	return JSON(w, http.StatusOK, library.Games)
 }
 
 // handleGetLibrarySyncStatus returns current library sync progress
