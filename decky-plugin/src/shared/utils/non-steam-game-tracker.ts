@@ -1,6 +1,6 @@
 import { findModuleExport } from '@decky/ui';
 import { EDisplayStatus, EAppType } from '@decky/ui/dist/globals/steam-client/App';
-import { sentinelLogger } from './logger';
+import { sentinelLogger } from '@/shared/utils/logger';
 
 export interface NonSteamGame {
   appId: number;
@@ -8,9 +8,23 @@ export interface NonSteamGame {
   isRunning: boolean;
 }
 
-type AppOverviewChangeClass = {
-  deserializeBinary(data: ArrayBuffer): { toObject(): any };
-};
+interface SteamAppOverview {
+  appid: number;
+  display_name: string;
+  app_type: number;
+  local_per_client_data?: { display_status: number };
+}
+
+interface SteamAppStore {
+  m_bIsInitialized: boolean;
+  m_mapApps: Map<number, SteamAppOverview>;
+}
+
+type Reaction = (
+  expression: () => string,
+  effect: (snapshot: string) => void,
+  options: { fireImmediately: boolean }
+) => TrackerCleanup;
 
 export type TrackerStatus = 'initializing' | 'ready' | 'failed';
 export type TrackerCleanup = () => void;
@@ -61,53 +75,10 @@ export function getTrackerStatus(): TrackerStatus {
   return trackerStatus;
 }
 
-function resolveAppOverviewChangeClass(): AppOverviewChangeClass | null {
-  try {
-    return (
-      (findModuleExport(
-        (e: any) => typeof e?.deserializeBinary === 'function' && typeof e?.prototype?.app_overview === 'function'
-      ) as AppOverviewChangeClass | undefined) ?? null
-    );
-  } catch (e) {
-    sentinelLogger.error('Failed to resolve CAppOverviewChange protobuf class:', e);
-    return null;
-  }
-}
-
 function clearRetryTimer() {
   if (!retryTimer) return;
   clearTimeout(retryTimer);
   retryTimer = null;
-}
-
-export function processAppOverviewChange(change: any) {
-  if (change.full_update) {
-    cache.clear();
-  }
-
-  if (change.app_overview) {
-    for (const app of change.app_overview) {
-      if (app.app_type === EAppType.Shortcut) {
-        const isRunning =
-          app.per_client_data?.find((client: any) => client.is_available_on_current_platform)?.display_status ===
-          EDisplayStatus.Running;
-
-        cache.set(app.appid, {
-          appId: app.appid,
-          name: app.display_name,
-          isRunning
-        });
-      }
-    }
-  }
-
-  if (change.removed_appid) {
-    for (const appId of change.removed_appid) {
-      cache.delete(appId);
-    }
-  }
-
-  notifyListeners();
 }
 
 export function initTracker(): TrackerCleanup {
@@ -123,6 +94,7 @@ export function initTracker(): TrackerCleanup {
   const cleanup = () => {
     if (disposed) return;
     disposed = true;
+    if (currentRun !== initRun) return;
     clearRetryTimer();
     cleanupAppOverview?.();
     cleanupAppOverview = null;
@@ -131,15 +103,16 @@ export function initTracker(): TrackerCleanup {
   const attemptInit = (attempt: number) => {
     if (disposed || currentRun !== initRun) return;
 
-    const CAppOverviewChange = resolveAppOverviewChangeClass();
-    const steamApps = globalThis.SteamClient?.Apps;
-    const registerForAppOverviewChanges = steamApps?.RegisterForAppOverviewChanges;
+    const store = globalThis.appStore as unknown as SteamAppStore | undefined;
+    const reaction = findModuleExport((value: unknown) => typeof value === 'function' && value.name === 'reaction') as
+      | Reaction
+      | undefined;
 
-    if (!CAppOverviewChange || typeof registerForAppOverviewChanges !== 'function') {
+    if (!store?.m_bIsInitialized || !store.m_mapApps || !reaction) {
       if (attempt >= MAX_INIT_ATTEMPTS) {
         const missing = [
-          !CAppOverviewChange ? 'CAppOverviewChange protobuf class' : null,
-          typeof registerForAppOverviewChanges !== 'function' ? 'SteamClient.Apps.RegisterForAppOverviewChanges' : null
+          !store?.m_bIsInitialized || !store.m_mapApps ? 'initialized Steam app store' : null,
+          !reaction ? 'MobX reaction' : null
         ].filter(Boolean);
 
         sentinelLogger.error('Failed to initialize Sentinel game tracker. Missing:', missing.join(', '));
@@ -153,16 +126,24 @@ export function initTracker(): TrackerCleanup {
     }
 
     try {
-      const unregister = registerForAppOverviewChanges.call(steamApps, (data: ArrayBuffer) => {
-        try {
-          const change = CAppOverviewChange.deserializeBinary(data).toObject();
-          processAppOverviewChange(change);
-        } catch (e) {
-          sentinelLogger.error('Failed to process overview change:', e);
-        }
-      }) as unknown;
-
-      cleanupAppOverview = typeof unregister === 'function' ? (unregister as TrackerCleanup) : null;
+      cleanupAppOverview = reaction(
+        () =>
+          JSON.stringify(
+            Array.from(store.m_mapApps.values())
+              .filter((app) => app?.app_type === EAppType.Shortcut)
+              .map((app) => ({
+                appId: app.appid,
+                name: app.display_name,
+                isRunning: app.local_per_client_data?.display_status === EDisplayStatus.Running
+              }))
+          ),
+        (snapshot) => {
+          const games = JSON.parse(snapshot) as NonSteamGame[];
+          cache = new Map(games.map((game) => [game.appId, game]));
+          notifyListeners();
+        },
+        { fireImmediately: true }
+      );
       setTrackerStatus('ready');
     } catch (e) {
       sentinelLogger.error('Failed to register Sentinel game tracker:', e);
