@@ -127,18 +127,18 @@
 }
 
 @font-face {
-  font-family: 'Raleway';
-  src: url('../../assets/fonts/Raleway.woff2') format('woff2');
+  font-family: 'Inter';
+  src: url('../../assets/fonts/Inter.woff2') format('woff2');
   font-style: normal;
   font-display: swap;
-  font-weight: 400 900;
+  font-weight: 400 700;
 }
 
 :root {
   --game-card-width: 172px;
   --radius-medium: 0.5rem;
   --radius-large: 0.625rem;
-  --font-sans: 'Raleway', sans-serif;
+  --font-sans: 'Inter', sans-serif;
 }
 
 html {

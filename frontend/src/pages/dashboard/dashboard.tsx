@@ -157,7 +157,7 @@ const Dashboard: FC = () => {
                     <div className='games-item-featured-info'>
                       <div className='games-item-featured-meta'>
                         <div className='games-item-featured-achievement'>{featured.achievement.DisplayName}</div>
-                        <div className='games-item-featured-time'>{formatFeaturedUnlockTime(featured.timestamp)}</div>
+                        <code className='games-item-featured-time'>{formatFeaturedUnlockTime(featured.timestamp)}</code>
                       </div>
                       <strong className='games-item-featured-progress'>{featured.progress}%</strong>
                     </div>
