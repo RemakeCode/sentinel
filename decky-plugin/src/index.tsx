@@ -34,6 +34,7 @@ let sseController: SSEController | null = null;
 
 const toasterClassName = `sentinel-toaster`;
 const toasterContentClassName = `sentinel-toaster-content`;
+const silentToastEType = 43;
 
 //language=css
 const toasterStyles = `
@@ -240,6 +241,7 @@ async function handleNotificationMessage(ev: MessageEvent<string>) {
           title: <ToastTitle message={message} />,
           body: <ToastBody message={message} releaseView={releaseView} />,
           playSound: false,
+          eType: silentToastEType,
           expiration: 0,
           className: toasterClassName,
           contentClassName: toasterContentClassName,
