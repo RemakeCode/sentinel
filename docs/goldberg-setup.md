@@ -34,10 +34,10 @@ Use the DLLs from `release/experimental/` for achievement support. Replace the g
 
 ### 2. Generate `steam_settings` with gse_fork_tools
 
-Download the [Linux generator archive](https://github.com/RemakeCode/gse_fork_tools/releases/download/2026_09_25/gen_emu_cfg-Linux-Release.tar.bz2), extract it, and run the generator with the game's Steam AppID:
+Download and extract the [Linux x64 generator archive](https://github.com/alex47exe/gse_fork_tools/releases/download/2026_12_26/generate_emu_config-linux-x64.tar.bz2). From the extracted `generate_emu_config` directory, run the following command with the game's Steam AppID.
 
 ```bash
-./generate_emu_config <AppID>
+./generate_emu_config -skip_inv -skip_con <AppID>
 ```
 
 The standalone tool prompts for Steam credentials. Steam may also ask you to complete its normal Steam Guard verification. You can automate the credential prompt with a `my_login.txt` file beside the tool, with your username on the first line and password on the second. Keep this file private and remove it when you no longer need it.
