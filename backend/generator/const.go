@@ -30,18 +30,18 @@ var (
 
 	gseForkToolsAsset = pinnedArchive{
 		cacheDirectoryName: "gse-fork-tools",
-		version:            "2026_09_25",
-		assetName:          "gen_emu_cfg-Linux-Release.tar.bz2",
-		releaseURL:         "https://github.com/RemakeCode/gse_fork_tools/releases/download/2026_09_25/gen_emu_cfg-Linux-Release.tar.bz2",
-		sha256:             "195d34caf59549e58080d9229f1a67b05a63539507f8fd08514ece09500e6ec2",
+		version:            "2026_12_26",
+		assetName:          "generate_emu_config-linux-x64.tar.bz2",
+		releaseURL:         "https://github.com/alex47exe/gse_fork_tools/releases/download/2026_12_26/generate_emu_config-linux-x64.tar.bz2",
+		sha256:             "22a221d801972fe4e2e647c152ae1d74b78ffe83eb6b7c48dbe90b6dddf063fd",
 	}
 
 	gbeForkDLLAsset = pinnedArchive{
 		cacheDirectoryName: "gbe-fork",
-		version:            "release-2026_09_16_2",
+		version:            "release-2026_09_27",
 		assetName:          "emu-win-release-vs22.7z",
-		releaseURL:         "https://github.com/Detanup01/gbe_fork/releases/download/release-2026_09_16_2/emu-win-release-vs22.7z",
-		sha256:             "d311deadc2a8a8aed620fe66976646059388123587aa22d408f723c592fc9688",
+		releaseURL:         "https://github.com/Detanup01/gbe_fork/releases/download/release-2026_09_27/emu-win-release-vs22.7z",
+		sha256:             "300186c34f49a9ea75b33ce2af299267cc1dad0225cf45e81a229578d4e11c85",
 	}
 
 	gbeForkDLLMembers = []string{
