@@ -77,19 +77,6 @@ type gameBasicsResponse struct {
 	} `json:"data"`
 }
 
-type communityData struct {
-	Icon     string
-	IconGray string
-	Hidden   int
-}
-
-type steamHuntersAchievement struct {
-	ApiName         string          `json:"apiName"`
-	Name            string          `json:"name"`
-	Description     string          `json:"description"`
-	SteamPercentage json.RawMessage `json:"steamPercentage"`
-}
-
 // GlobalAchievementPercentage represents a single achievement's global unlock rate
 type GlobalAchievementPercentage struct {
 	Name    string `json:"name"`
@@ -196,12 +183,19 @@ type communityAchievementSchema struct {
 	AppID  int `json:"appid"`
 	Groups []struct {
 		Achievements []struct {
-			APIName  string `json:"api_name"`
-			Hidden   *bool  `json:"hidden"`
-			Icon     string `json:"icon_achieved"`
-			IconGray string `json:"icon_unachieved"`
+			InternalKey int    `json:"internal_key"`
+			APIName     string `json:"api_name"`
+			Name        string `json:"name"`
+			Description string `json:"description"`
+			Hidden      *bool  `json:"hidden"`
+			Icon        string `json:"icon_achieved"`
+			IconGray    string `json:"icon_unachieved"`
 		} `json:"achievements"`
 	} `json:"groups"`
+}
+
+type communityPercentageSchema struct {
+	Percentages map[string]json.RawMessage `json:"percentages"`
 }
 
 func (s *Service) Start(ctx context.Context) error {
@@ -753,30 +747,6 @@ func (s *Service) localizeAchievementIcons(appID string, achievements []achievem
 // }
 
 func (s *Service) fetchAchievementsFromThirdParty(appID string, language string) ([]achievement, error) {
-	// 1. Fetch JSON data from SteamHunters
-	shURL := fmt.Sprintf("https://steamhunters.com/api/apps/%s/achievements", appID)
-	shReq, err := http.NewRequest("GET", shURL, nil)
-	if err != nil {
-		return nil, err
-	}
-	shReq.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36")
-
-	shResp, err := s.httpClient().Do(shReq)
-	if err != nil {
-		return nil, err
-	}
-	defer shResp.Body.Close()
-
-	if shResp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("steamhunters API returned status: %d", shResp.StatusCode)
-	}
-
-	var shItems []steamHuntersAchievement
-	if err := json.NewDecoder(shResp.Body).Decode(&shItems); err != nil {
-		return nil, fmt.Errorf("failed to parse steamhunters api JSON: %v", err)
-	}
-
-	// 2. Fetch HTML from Steam Community to get Icons and Hidden status
 	communityURL := fmt.Sprintf("https://steamcommunity.com/stats/%s/achievements?l=%s", appID, language)
 	cReq, err := http.NewRequest("GET", communityURL, nil)
 	if err != nil {
@@ -794,56 +764,15 @@ func (s *Service) fetchAchievementsFromThirdParty(appID string, language string)
 		return nil, fmt.Errorf("steam community returned status: %d", cResp.StatusCode)
 	}
 
-	communityMap, err := parseCommunityAchievements(cResp.Body, appID)
+	achievements, err := s.parseCommunityAchievements(cResp.Body, appID)
 	if err != nil {
 		return nil, err
 	}
 
-	// Reject incomplete enrichment before replacing the game's cached metadata.
-	for _, item := range shItems {
-		if _, ok := communityMap[item.ApiName]; !ok {
-			return nil, fmt.Errorf("steam community schema is missing achievement %q for app %s", item.ApiName, appID)
-		}
-	}
-
-	// 3. Merge data
-	achievements := s.mergeAchievements(shItems, communityMap, appID)
-	s.applyCommunityIcons(appID, achievements, communityMap)
 	s.runAssetCacheTasks(s.achievementIconTasks(appID, achievements))
 	s.localizeAchievementIcons(appID, achievements)
 
 	return achievements, nil
-}
-
-func (s *Service) mergeAchievements(shItems []steamHuntersAchievement, communityMap map[string]communityData, appID string) []achievement {
-	var achievements []achievement
-	for _, item := range shItems {
-		a := achievement{
-			Name:        item.ApiName,
-			DisplayName: strings.TrimSpace(item.Name),
-			Description: item.Description,
-		}
-		a.GlobalPercentage = parseSourcePercentage(item.SteamPercentage)
-		a.IsRare = isRarePercentage(a.GlobalPercentage)
-
-		if data, ok := communityMap[a.Name]; ok {
-			a.Hidden = data.Hidden
-		}
-
-		achievements = append(achievements, a)
-	}
-
-	return achievements
-}
-
-func (s *Service) applyCommunityIcons(appID string, achievements []achievement, communityMap map[string]communityData) {
-	for i, item := range achievements {
-		if data, ok := communityMap[item.Name]; ok {
-			item.Icon = s.resolveAchievementIconURL(appID, data.Icon)
-			item.IconGray = s.resolveAchievementIconURL(appID, data.IconGray)
-			achievements[i] = item
-		}
-	}
 }
 
 // fetchAchievements fetches achievements using the configured data source
@@ -1336,7 +1265,12 @@ func (s *Service) loadCachedAchievementIcon(appID string, iconURL string) (strin
 
 // Steam's embedded schema is undocumented. Validate the fields we consume so a
 // page format change fails the refresh instead of caching empty icons or flags.
-func parseCommunityAchievements(body io.Reader, appID string) (map[string]communityData, error) {
+func (s *Service) parseCommunityAchievements(body io.Reader, appID string) ([]achievement, error) {
+	requestedAppID, err := strconv.Atoi(appID)
+	if err != nil {
+		return nil, fmt.Errorf("invalid Steam app ID %q: %w", appID, err)
+	}
+
 	doc, err := goquery.NewDocumentFromReader(body)
 	if err != nil {
 		return nil, fmt.Errorf("parse steam community HTML: %w", err)
@@ -1357,46 +1291,72 @@ func parseCommunityAchievements(body io.Reader, appID string) (map[string]commun
 		return nil, fmt.Errorf("parse steam community query data: %w", err)
 	}
 
+	var schema *communityAchievementSchema
+	var percentages map[string]json.RawMessage
+
 	for _, query := range cache.Queries {
-		if len(query.QueryKey) != 3 || query.QueryKey[0] != "achievements" || query.QueryKey[2] != "schema_v2" {
+		if len(query.QueryKey) != 3 || query.QueryKey[0] != "achievements" || query.QueryKey[1] != float64(requestedAppID) {
 			continue
 		}
 
-		var schema communityAchievementSchema
-		if err := json.Unmarshal(query.State.Data, &schema); err != nil {
-			return nil, fmt.Errorf("parse steam community achievement schema: %w", err)
-		}
-
-		if strconv.Itoa(schema.AppID) != appID {
-			continue
-		}
-
-		if schema.Groups == nil {
-			return nil, fmt.Errorf("steam community achievement groups not found for app %s", appID)
-		}
-
-		items := make(map[string]communityData)
-		for _, group := range schema.Groups {
-			if group.Achievements == nil {
-				return nil, fmt.Errorf("steam community group achievements not found for app %s", appID)
+		switch query.QueryKey[2] {
+		case "schema_v2":
+			var decodedSchema communityAchievementSchema
+			if err := json.Unmarshal(query.State.Data, &decodedSchema); err != nil {
+				return nil, fmt.Errorf("parse steam community achievement schema: %w", err)
 			}
-
-			for _, item := range group.Achievements {
-				if item.APIName == "" || item.Icon == "" || item.IconGray == "" || item.Hidden == nil {
-					return nil, fmt.Errorf("steam community achievement %q has incomplete metadata for app %s", item.APIName, appID)
-				}
-
-				hidden := 0
-				if *item.Hidden {
-					hidden = 1
-				}
-
-				items[item.APIName] = communityData{Icon: item.Icon, IconGray: item.IconGray, Hidden: hidden}
+			if decodedSchema.AppID != requestedAppID {
+				continue
 			}
-		}
+			schema = &decodedSchema
 
-		return items, nil
+		case "globalpercentages":
+			var percentageSchema communityPercentageSchema
+			if err := json.Unmarshal(query.State.Data, &percentageSchema); err != nil {
+				return nil, fmt.Errorf("parse steam community achievement percentages: %w", err)
+			}
+			percentages = percentageSchema.Percentages
+		}
 	}
 
-	return nil, fmt.Errorf("steam community achievement schema not found for app %s", appID)
+	if schema == nil {
+		return nil, fmt.Errorf("steam community achievement schema not found for app %s", appID)
+	}
+
+	if schema.Groups == nil {
+		return nil, fmt.Errorf("steam community achievement groups not found for app %s", appID)
+	}
+
+	achievements := make([]achievement, 0)
+	for _, group := range schema.Groups {
+		if group.Achievements == nil {
+			return nil, fmt.Errorf("steam community group achievements not found for app %s", appID)
+		}
+
+		for _, item := range group.Achievements {
+			displayName := strings.TrimSpace(item.Name)
+			if item.APIName == "" || displayName == "" || item.Icon == "" || item.IconGray == "" || item.Hidden == nil {
+				return nil, fmt.Errorf("steam community achievement %q has incomplete metadata for app %s", item.APIName, appID)
+			}
+
+			hidden := 0
+			if *item.Hidden {
+				hidden = 1
+			}
+
+			percentage := parseSourcePercentage(percentages[strconv.Itoa(item.InternalKey)])
+			achievements = append(achievements, achievement{
+				Name:             item.APIName,
+				DisplayName:      displayName,
+				Description:      item.Description,
+				Icon:             s.resolveAchievementIconURL(appID, item.Icon),
+				IconGray:         s.resolveAchievementIconURL(appID, item.IconGray),
+				Hidden:           hidden,
+				GlobalPercentage: percentage,
+				IsRare:           isRarePercentage(percentage),
+			})
+		}
+	}
+
+	return achievements, nil
 }

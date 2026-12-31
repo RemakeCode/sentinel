@@ -8,6 +8,7 @@ import (
 	"sentinel/backend/ach"
 	"sentinel/backend/config"
 	"sentinel/backend/steam/types"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -72,27 +73,40 @@ func TestLoadAllCachedGameData_SortPreservesAchievementProgress(t *testing.T) {
 	}
 }
 
-func TestMergeAchievements(t *testing.T) {
+func TestParseCommunityAchievements(t *testing.T) {
 	svc := &Service{}
 	appID := "12345"
 
-	var shItems []steamHuntersAchievement
-	require.NoError(t, json.Unmarshal([]byte(`[
-		{"apiName":"ACH_1","name":"INTENSE PRECISION ","description":"Desc 1","steamPercentage":9.99,"localPercentage":2},
-		{"apiName":"ACH_2","name":"Paranatural Agility ","description":"Desc 2","steamPercentage":10,"localPercentage":1}
-	]`), &shItems))
+	schemaData := json.RawMessage(`{
+		"appid": 12345,
+		"groups": [{"achievements": [
+			{"internal_key": 1, "api_name": "ACH_1", "name": "INTENSE PRECISION ", "description": "Desc 1", "hidden": false, "icon_achieved": "icon1.jpg", "icon_unachieved": "icon1-gray.jpg"},
+			{"internal_key": 2, "api_name": "ACH_2", "name": "Paranatural Agility ", "description": "Desc 2", "hidden": true, "icon_achieved": "http://example.com/icon2.png", "icon_unachieved": "icon2-gray.png"},
+			{"internal_key": 3, "api_name": "ACH_3", "name": "No Percentage", "description": "Desc 3", "hidden": false, "icon_achieved": "icon3.jpg", "icon_unachieved": "icon3-gray.jpg"}
+		]}]
+	}`)
+	percentageData := json.RawMessage(`{"percentages":{"1":9.99,"2":"10"}}`)
+	queryData, err := json.Marshal(map[string]any{
+		"queries": []map[string]any{
+			{"queryKey": []any{"achievements", 12345, "schema_v2"}, "state": map[string]any{"data": schemaData}},
+			{"queryKey": []any{"achievements", 12345, "globalpercentages"}, "state": map[string]any{"data": percentageData}},
+			{"queryKey": []any{"achievements", 67890, "globalpercentages"}, "state": map[string]any{"data": json.RawMessage(`{"percentages":{"1":90,"3":1}}`)}},
+		},
+	})
+	require.NoError(t, err)
+	pageData, err := json.Marshal(map[string]any{
+		"renderContext": map[string]any{"queryData": string(queryData)},
+	})
+	require.NoError(t, err)
+	body := strings.NewReader(`<html><body><script id="valve-ssr-data" type="application/json">` + string(pageData) + `</script></body></html>`)
 
-	communityMap := map[string]communityData{
-		"ACH_1": {Icon: "icon1.jpg", IconGray: "icon1-gray.jpg", Hidden: 0},
-		"ACH_2": {Icon: "http://example.com/icon2.png", Hidden: 1},
-	}
+	achievements, err := svc.parseCommunityAchievements(body, appID)
+	require.NoError(t, err)
+	require.Len(t, achievements, 3)
 
-	achievements := svc.mergeAchievements(shItems, communityMap, appID)
-	svc.applyCommunityIcons(appID, achievements, communityMap)
-
-	assert.Len(t, achievements, 2)
 	assert.Equal(t, "ACH_1", achievements[0].Name)
 	assert.Equal(t, "INTENSE PRECISION", achievements[0].DisplayName)
+	assert.Equal(t, "Desc 1", achievements[0].Description)
 	require.NotNil(t, achievements[0].GlobalPercentage)
 	assert.Equal(t, 9.99, *achievements[0].GlobalPercentage)
 	assert.True(t, achievements[0].IsRare)
@@ -102,11 +116,28 @@ func TestMergeAchievements(t *testing.T) {
 
 	assert.Equal(t, "ACH_2", achievements[1].Name)
 	assert.Equal(t, "Paranatural Agility", achievements[1].DisplayName)
+	assert.Equal(t, "Desc 2", achievements[1].Description)
 	require.NotNil(t, achievements[1].GlobalPercentage)
 	assert.Equal(t, 10.0, *achievements[1].GlobalPercentage)
 	assert.False(t, achievements[1].IsRare)
 	assert.Equal(t, "http://example.com/icon2.png", achievements[1].Icon)
 	assert.Equal(t, 1, achievements[1].Hidden)
+
+	assert.Equal(t, "ACH_3", achievements[2].Name)
+	assert.Nil(t, achievements[2].GlobalPercentage)
+	assert.False(t, achievements[2].IsRare)
+}
+
+func TestParseCommunityAchievementsRejectsIncompleteMetadata(t *testing.T) {
+	queryData := `{"queries":[{"queryKey":["achievements",12345,"schema_v2"],"state":{"data":{"appid":12345,"groups":[{"achievements":[{"internal_key":1,"api_name":"ACH_1","name":"Name","description":"Desc","hidden":false,"icon_achieved":"icon.jpg"}]}]}}}]}`
+	pageData, err := json.Marshal(map[string]any{
+		"renderContext": map[string]any{"queryData": queryData},
+	})
+	require.NoError(t, err)
+	body := strings.NewReader(`<html><body><script id="valve-ssr-data" type="application/json">` + string(pageData) + `</script></body></html>`)
+
+	_, err = (&Service{}).parseCommunityAchievements(body, "12345")
+	assert.Error(t, err)
 }
 
 func TestCachePersistence(t *testing.T) {

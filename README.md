@@ -145,7 +145,6 @@ Sentinel automatically rescans prefix directories every few seconds. New games a
 - [Achievement Watcher](https://github.com/xan105/Achievement-Watcher) - Inspiration
 - [Goldberg Emulator](https://github.com/Detanup01/gbe_fork) - Compatibility/Achievement Setup
 - [GSE Tools](https://github.com/alex47exe/gse_fork_tools) Achievement Setup
-- [SteamHunters](https://steamhunters.com/) - Data source
 - [Steam Community](https://steamcommunity.com) - Data source
 - [SteamPoacher](https://steampoacher.com/) - Data source
 

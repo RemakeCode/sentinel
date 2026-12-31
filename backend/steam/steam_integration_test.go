@@ -118,11 +118,11 @@ func TestIntegration_ThirdPartyAchievements(t *testing.T) {
 		t.Run(appID, func(t *testing.T) {
 			achievements, err := newIntegrationService().fetchAchievementsFromThirdParty(appID, "english")
 			if err != nil {
-				t.Fatalf("SteamHunters or Steam Community achievement request failed: %v", err)
+				t.Fatalf("Steam Community achievement request failed: %v", err)
 			}
 
 			if len(achievements) == 0 {
-				t.Fatal("SteamHunters and Steam Community returned no usable achievements")
+				t.Fatal("Steam Community returned no usable achievements")
 			}
 
 			for _, achievement := range achievements {
